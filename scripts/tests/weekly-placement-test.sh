@@ -18,7 +18,7 @@ bad() { printf '  FAIL %s\n' "$*"; failed=$((failed+1)); }
 is()  { [ "$2" = "$3" ] && ok "$1" || bad "$1 — wanted '$3', got '$2'"; }
 has() { grep -qF -- "$2" "$ROOT/log" && ok "$1" || bad "$1 — log lacks '$2'"; }
 
-sed -n '/^# >>> vm-placement/,/^# <<< vm-placement/p' "$SCRIPTS/weekly-updates.sh" > "$ROOT/block.sh"
+sed -n '/^# >>> vm-placement/,/^# <<< vm-placement/p;/^# >>> arcade-wait/,/^# <<< arcade-wait/p' "$SCRIPTS/weekly-updates.sh" > "$ROOT/block.sh"
 grep -q '^restore_placement()' "$ROOT/block.sh" || { echo "vm-placement block not found" >&2; exit 1; }
 
 G=1048576
@@ -32,6 +32,11 @@ vm_targets() { :; }
 ssh() {
   while [[ ${1:-} == -* ]]; do shift; done
   local h="$1" cmd="$2" g t
+  case "$cmd" in
+    "systemctl is-system-running")   # the arcade answers whatever $ROOT/arcade-answer holds
+      [ -s "$ROOT/arcade-err" ] && cat "$ROOT/arcade-err" >&2
+      cat "$ROOT/arcade-answer" 2>/dev/null; return "$(cat "$ROOT/arcade-rc" 2>/dev/null || echo 0)" ;;
+  esac
   case "$cmd" in
     *"virsh list --state-running"*) [[ $cmd == *dominfo* ]] || { ls "$ROOT/fleet/$h"; return 0; } ;;
   esac
@@ -123,6 +128,32 @@ arcade_has_room arcade1; is "exactly the headroom left: allowed" $? 0
 say "available memory low although few guests: refused"
 reset; place luna worker4 4; echo 12 > "$ROOT/avail"
 arcade_has_room arcade1; is "refused" $? 1
+
+say "arcade_wait_up: an arcade answering running or degraded is up"
+export ARC_UP_TRIES=3 ARC_UP_SLEEP=0
+ans() { printf '%s' "$1" > "$ROOT/arcade-answer"; echo "$2" > "$ROOT/arcade-rc"; printf '%s' "${3:-}" > "$ROOT/arcade-err"; : > "$ROOT/log"; }
+ans running 0; arcade_wait_up arcade1; is "running" $? 0
+ans degraded 1; arcade_wait_up arcade1; is "degraded (systemctl exits 1)" $? 0
+
+say "2026-12-06: the connection works but the system is not running: the answer is kept and logged"
+ans starting 1; arcade_wait_up arcade1; is "starting is not up" $? 1
+has "the state is in the log" "state='starting'"
+has "the exit code is in the log" "ssh rc=1"
+has "after how many tries" "after 3 tries"
+ans maintenance 1; arcade_wait_up arcade2; has "another state is told too" "state='maintenance'"
+has "for the right arcade" "arcade2: no 'running'"
+
+say "ssh itself failing: its error is kept"
+ans "" 255 "ssh: connect to host arcade1 port 22: No route to host"; arcade_wait_up arcade1; is "ssh down is not up" $? 1
+has "rc 255" "ssh rc=255"
+has "the ssh error is quoted" "No route to host"
+
+say "an arcade that answers in time after a few tries"
+ssh_orig=$(declare -f ssh); echo 0 > "$ROOT/n"
+ssh() { local n; n=$(( $(cat "$ROOT/n") + 1 )); echo "$n" > "$ROOT/n"; if [ "$n" -lt 3 ]; then echo starting; return 1; fi; echo running; return 0; }
+: > "$ROOT/log"; arcade_wait_up arcade1; is "up on the third try" $? 0
+nolog() { grep -qF -- "$1" "$ROOT/log" && bad "log has '$1'" || ok "nothing logged when it came up"; }; nolog "no 'running'"
+eval "$ssh_orig"
 
 printf '\n%s passed, %s failed\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

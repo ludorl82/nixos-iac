@@ -525,14 +525,28 @@ arcade_comin_settled() {
   d=$(awk '/Commit ID/{x=$3} END{print x}' <<<"$out")
   [ -n "$b" ] && [ "$b" = "$d" ]
 }
+# >>> arcade-wait (extracted as is by scripts/tests/weekly-placement-test.sh)
+# What an arcade last answered, kept so a failure can say WHY. On 2026-12-06 both
+# arcades were declared "never came up": the ssh log on arcade1 shows 60
+# connections in 10 minutes, one every 10 s, all accepted -- the guests were up
+# since 07:06 -- yet `systemctl is-system-running` never printed running or
+# degraded, and this function threw its answer away (2>/dev/null | grep -q).
+declare -A ARC_LAST=()
 arcade_ssh_up() {
-  ssh "${SSH_OPTS[@]}" "$1" 'systemctl is-system-running' 2>/dev/null | grep -qE 'running|degraded'
+  local out err rc
+  err=$(mktemp)
+  out=$(ssh "${SSH_OPTS[@]}" "$1" 'systemctl is-system-running' 2>"$err"); rc=$?
+  ARC_LAST[$1]="ssh rc=$rc, state='${out:0:40}', stderr='$(head -c 160 "$err" | tr '\n' ' ')'"
+  rm -f "$err"
+  grep -qE 'running|degraded' <<<"$out"
 }
 arcade_wait_up() {
   local i
-  for i in $(seq 1 60); do arcade_ssh_up "$1" && return 0; sleep 10; done
+  for i in $(seq 1 "${ARC_UP_TRIES:-60}"); do arcade_ssh_up "$1" && return 0; sleep "${ARC_UP_SLEEP:-10}"; done
+  log "$1: no 'running' or 'degraded' after ${ARC_UP_TRIES:-60} tries; last answer: ${ARC_LAST[$1]:-none}"
   return 1
 }
+# <<< arcade-wait
 
 if [ "$DRY_RUN" -eq 0 ] && [ -z "$ABORTED" ]; then
   declare -A ARC_STARTED=()
