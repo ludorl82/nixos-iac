@@ -443,6 +443,10 @@ in
   #                    two at once                 44.5 t/s each, 89 in all
   #                    one 88k prompt alone        1,477 t/s read, 50 decode
   #                    two 88k prompts at once     read one after the other
+  #                    two night sessions replayed (A of 2026-12-12, 93
+  #                    steps, ~41k context): 28 t/s each, 400 s for both
+  #                    against ~460 s one after the other (-13 %): at long
+  #                    context the two slots share the decode, little gain
   #                  VRAM: within 60 MB of -np 1 (the cache is allocated up
   #                  front), peak 10.5 / 11.2 / 7.3 / 11.1 GB. The night's
   #                  largest request was ~42k tokens (2026-12-12). Until
