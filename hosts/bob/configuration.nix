@@ -435,8 +435,9 @@ in
   #                  128k); retry when llama.cpp's improves.
   #   -np 2          TWO slots of 192k each (Ludo, 2026-12-21): -c is split
   #                  between the slots, so every caller's window is 196608
-  #                  (modules/console-container.nix, scripts/night/session.sh,
-  #                  night-queue.sh, docs-and-drawings.sh follow it). Measured
+  #                  (the console's OpenCode in console-container, and
+  #                  scripts/night/session.sh, night-queue.sh,
+  #                  docs-and-drawings.sh follow it). Measured
   #                  on bob that day, same image and flags:
   #                    one request alone           57 t/s decode
   #                    two at once                 44.5 t/s each, 89 in all
