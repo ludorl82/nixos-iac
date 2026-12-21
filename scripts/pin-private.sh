@@ -40,6 +40,15 @@ INPUT=public
 log() { echo "pin-private: $*"; }
 broken() { echo "BROKEN: $*"; exit 1; }
 
+# One at a time: the five-minute event and the daily job (which calls this
+# script directly) share the clone below. A second run has nothing to add.
+mkdir -p "$(dirname "$WORK")"
+exec 8> "$WORK.lock"
+flock -n 8 || { log "another run holds the clone; nothing to do"; exit 0; }
+
+# 288 runs a day through job-runner.sh, three small files each: keep a week.
+find "${PIN_JOB_DIR:-$HOME/.local/state/jobs/pin-private}" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
+
 # lock_to <rev>: rewrite ./flake.lock so the public input is at <rev>.
 lock_to() {
   if [ -n "${PIN_LOCK_CMD:-}" ]; then "$PIN_LOCK_CMD" "$1"; return; fi

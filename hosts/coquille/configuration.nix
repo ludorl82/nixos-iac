@@ -358,6 +358,11 @@ in
       # ~/.ssh/authorized_keys via console-container.nix's render of this
       # host list.
       ''command="/home/ludorl82/scripts/run-from-master.sh weekly-iac-updates.sh",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBArHCHQiJI6INfd6Xw6rCLmEuT+E5FmqeTQZZHnyi9d cronicle-iac-updates''
+      # The pin of nixos-iac-private (2026-12-21): every five minutes, so a
+      # merge in this repository reaches the hosts without waiting for the
+      # daily job. Its own key, its own command (Secret
+      # cronicle-ssh-pin-private, event "nixos-iac-private pin").
+      ''command="/home/ludorl82/scripts/run-from-master.sh pin-private.sh",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN6vaikfKqLPUoWjdPobMMN+ojV/7jWq0obg5MCTFCt2 cronicle-pin-private''
       # Nightly console-home backup (the coquille/ S3 prefix resumes on this
       # VM). Dedicated keypair per (script, host) policy — Secret
       # cronicle-ssh-backup-coquille, event "Homelab Backup (coquille VM)".

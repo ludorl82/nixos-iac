@@ -42,7 +42,7 @@ g clone -q "$ROOT/private.git" "$ROOT/priv" 2>/dev/null
 run() {
   OUT=$(PIN_PUBLIC_REMOTE="$ROOT/public.git" PIN_PRIVATE_REMOTE="$ROOT/private.git" \
         PIN_WORK="$ROOT/work" PIN_MIRROR="$ROOT/mirror.git" PIN_LOCK_CMD="$ROOT/lock.sh" \
-        PIN_TEST_FAIL="$ROOT/fail" bash "$SCRIPTS/pin-private.sh" 2>&1); RC=$?
+        PIN_JOB_DIR="$ROOT/jobs" PIN_TEST_FAIL="$ROOT/fail" bash "$SCRIPTS/pin-private.sh" 2>&1); RC=$?
 }
 priv() { g -C "$ROOT/private.git" rev-parse -q --verify "$1" 2>/dev/null; }
 pin_of() { g -C "$ROOT/private.git" show "$1:flake.lock" | python3 -c 'import json,sys; print(json.load(sys.stdin)["nodes"]["public"]["locked"]["rev"])'; }
