@@ -73,44 +73,44 @@ check "tous sur master -> passe" 0 "gate ok (dry run)" -- --dry-run
 
 # THE REGRESSION: a shared checkout left on somebody's feature branch
 build
-git -C "$ROOT/git/ludorl82/aws-iac" checkout -q -b une-branche-a-quelqu-un
-git -C "$ROOT/git/ludorl82/aws-iac" commit -q --allow-empty -m "travail en cours"
-check "une branche de fonctionnalite -> REFUSE" 1 "aws-iac: REFUSED (not on origin)" -- --dry-run
-check "...et les autres sont quand meme traites" 1 "cloudflare-iac: gate ok" -- --dry-run
+git -C "$ROOT/git/ludorl82/ha-iac" checkout -q -b une-branche-a-quelqu-un
+git -C "$ROOT/git/ludorl82/ha-iac" commit -q --allow-empty -m "travail en cours"
+check "une branche de fonctionnalite -> REFUSE" 1 "ha-iac: REFUSED (not on origin)" -- --dry-run
+check "...et les autres sont quand meme traites" 1 "pfsense-iac: gate ok" -- --dry-run
 check "--allow-local passe outre, en le disant" 0 "--allow-local: publishing the LOCAL tree" -- --dry-run --allow-local
 
 # behind origin, clean, on master: the job fast-forwards it and publishes
 # origin's tree — not the stale one (2026-09-28; it used to be refused)
 build
-git -C "$ROOT/git/ludorl82/aws-iac" commit -q --allow-empty -m "avance"
-git -C "$ROOT/git/ludorl82/aws-iac" push -q origin master 2>/dev/null
-git -C "$ROOT/git/ludorl82/aws-iac" reset -q --hard HEAD~1
-check "en retard, propre, sur master -> avance tout seul" 0 "aws-iac: was 1 commit(s) behind origin — fast-forwarded" -- --dry-run
-if [ "$(git -C "$ROOT/git/ludorl82/aws-iac" rev-parse HEAD)" = "$(git -C "$ROOT/origin-aws-iac.git" rev-parse master)" ]; then
+git -C "$ROOT/git/ludorl82/ha-iac" commit -q --allow-empty -m "avance"
+git -C "$ROOT/git/ludorl82/ha-iac" push -q origin master 2>/dev/null
+git -C "$ROOT/git/ludorl82/ha-iac" reset -q --hard HEAD~1
+check "en retard, propre, sur master -> avance tout seul" 0 "ha-iac: was 1 commit(s) behind origin — fast-forwarded" -- --dry-run
+if [ "$(git -C "$ROOT/git/ludorl82/ha-iac" rev-parse HEAD)" = "$(git -C "$ROOT/origin-ha-iac.git" rev-parse master)" ]; then
   say "...et le checkout est bien a jour ensuite" ok; pass=$((pass+1))
 else say "...et le checkout est bien a jour ensuite" FAIL; failed=$((failed+1)); fi
 
 # DIVERGED: a local commit origin does not have, plus a new one on origin.
 # Advancing is impossible without a merge — still refused.
 build
-git -C "$ROOT/git/ludorl82/aws-iac" commit -q --allow-empty -m "sur origin"
-git -C "$ROOT/git/ludorl82/aws-iac" push -q origin master 2>/dev/null
-git -C "$ROOT/git/ludorl82/aws-iac" reset -q --hard HEAD~1
-git -C "$ROOT/git/ludorl82/aws-iac" commit -q --allow-empty -m "local seulement"
-check "diverge d'origin -> REFUSE" 1 "aws-iac: REFUSED (not on origin)" -- --dry-run
+git -C "$ROOT/git/ludorl82/ha-iac" commit -q --allow-empty -m "sur origin"
+git -C "$ROOT/git/ludorl82/ha-iac" push -q origin master 2>/dev/null
+git -C "$ROOT/git/ludorl82/ha-iac" reset -q --hard HEAD~1
+git -C "$ROOT/git/ludorl82/ha-iac" commit -q --allow-empty -m "local seulement"
+check "diverge d'origin -> REFUSE" 1 "ha-iac: REFUSED (not on origin)" -- --dry-run
 
 # behind origin but on ANOTHER branch: not ours to move — still refused
 build
-git -C "$ROOT/git/ludorl82/aws-iac" checkout -q -b autre
-git -C "$ROOT/git/ludorl82/aws-iac" -c core.hooksPath=/dev/null commit -q --allow-empty -m x 2>/dev/null; git -C "$ROOT/git/ludorl82/aws-iac" reset -q --hard HEAD~1
-git -C "$ROOT/git/ludorl82/aws-iac" checkout -q master; git -C "$ROOT/git/ludorl82/aws-iac" commit -q --allow-empty -m "avance"
-git -C "$ROOT/git/ludorl82/aws-iac" push -q origin master 2>/dev/null; git -C "$ROOT/git/ludorl82/aws-iac" checkout -q autre
-check "en retard sur une AUTRE branche -> REFUSE" 1 "aws-iac: REFUSED (not on origin)" -- --dry-run
+git -C "$ROOT/git/ludorl82/ha-iac" checkout -q -b autre
+git -C "$ROOT/git/ludorl82/ha-iac" -c core.hooksPath=/dev/null commit -q --allow-empty -m x 2>/dev/null; git -C "$ROOT/git/ludorl82/ha-iac" reset -q --hard HEAD~1
+git -C "$ROOT/git/ludorl82/ha-iac" checkout -q master; git -C "$ROOT/git/ludorl82/ha-iac" commit -q --allow-empty -m "avance"
+git -C "$ROOT/git/ludorl82/ha-iac" push -q origin master 2>/dev/null; git -C "$ROOT/git/ludorl82/ha-iac" checkout -q autre
+check "en retard sur une AUTRE branche -> REFUSE" 1 "ha-iac: REFUSED (not on origin)" -- --dry-run
 
 # no origin branch at all: we cannot tell what we would publish
 build
-git -C "$ROOT/git/ludorl82/cloudflare-iac" remote remove origin
-check "origin introuvable -> REFUSE" 1 "cloudflare-iac: REFUSED (no origin branch)" -- --dry-run
+git -C "$ROOT/git/ludorl82/pfsense-iac" remote remove origin
+check "origin introuvable -> REFUSE" 1 "pfsense-iac: REFUSED (no origin branch)" -- --dry-run
 
 # unchanged behaviour, locked in
 build
@@ -136,10 +136,10 @@ echo pfsense-iac > "$P/approuves"
 out=$(pubrun --publish-prepared "$P"); rc=$?
 pubcheck "--publish-prepared : pousse l'approuvé" "$([ $rc = 0 ] && grep -q 'pfsense-iac: published' <<<"$out"; echo $?)"
 pubcheck "...exactement l'arbre relu (octet pour octet)" "$([ "$(git -C "$ROOT/pub/pfsense-iac-public.git" show main:relu.txt 2>/dev/null)" = relu ]; echo $?)"
-pubcheck "...et rien pour un dépôt non approuvé" "$(! git -C "$ROOT/pub/aws-iac-public.git" rev-parse -q --verify main >/dev/null && grep -q 'aws-iac: not approved' <<<"$out"; echo $?)"
-echo aws-iac >> "$P/approuves"; rm -rf "$P/aws-iac-public"
+pubcheck "...et rien pour un dépôt non approuvé" "$(! git -C "$ROOT/pub/ha-iac-public.git" rev-parse -q --verify main >/dev/null && grep -q 'ha-iac: not approved' <<<"$out"; echo $?)"
+echo ha-iac >> "$P/approuves"; rm -rf "$P/ha-iac-public"
 out=$(pubrun --publish-prepared "$P"); rc=$?
-pubcheck "approuvé mais pas préparé -> REFUSE" "$([ $rc = 1 ] && grep -q 'aws-iac: REFUSED (not prepared)' <<<"$out"; echo $?)"
+pubcheck "approuvé mais pas préparé -> REFUSE" "$([ $rc = 1 ] && grep -q 'ha-iac: REFUSED (not prepared)' <<<"$out"; echo $?)"
 check "--prepare et --publish-prepared ensemble -> échec" 2 "two runs" -- --prepare "$P" --publish-prepared "$P"
 printf '\n%d passed, %d failed\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

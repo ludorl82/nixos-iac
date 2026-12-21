@@ -32,8 +32,10 @@ rc=0
 # `master`, not `main`: these two repos predate the newer default and still
 # use it. gh refuses a dispatch against a ref that does not exist, so the
 # wrong branch name here is a silent no-op dressed as a failure.
-dispatch_and_wait ludorl82/aws-iac        drift.yml master || rc=1
-dispatch_and_wait ludorl82/cloudflare-iac drift.yml master || rc=1
+# The -private repositories since 2026-12-21: the code is public (aws-iac,
+# cloudflare-iac), the values and the workflows that plan are not.
+dispatch_and_wait ludorl82/aws-iac-private        drift.yml master || rc=1
+dispatch_and_wait ludorl82/cloudflare-iac-private drift.yml master || rc=1
 
 # Each workflow pushes its own Kuma heartbeat (monitors 40 and 43), so there
 # is deliberately no push here — a second opinion about the same run would
