@@ -61,6 +61,14 @@ n'est pas la dernière fenêtre de `claude` et si la demande a moins de 10 min.
 Une tâche fermée passe « terminee » (sa place se libère), une session
 manuelle quitte la ConfigMap.
 
+A session Ludo ARCHIVES (or ends) in the Claude app loses its Remote Control,
+but its window used to stay open. The relay closes it the same way,
+ARCHIVE_DELAY after the notice, when everything agrees: the transcript's last
+timestamped event is Claude Code's own system notice (not text quoting it), the
+window's process is the one that got it (not a resume), it is idle with no
+Remote Control, and the input box is empty. The transcript is kept:
+`claude --resume <id>` brings the session back.
+
 Les fenêtres FIXES (LABO_FENETRES_FIXES, « backlog alertes-matinales » sur
 coquille, mis par Nix) sont protégées ICI, pas seulement dans labo-mcp : le
 relais refuse de les fermer ou de les renommer, quoi que dise la demande, et
@@ -112,6 +120,14 @@ GRISE = re.compile(r"\x1b\[2m.*?(?=\x1b\[(?:0|22)m|$)")
 # Le même motif que labo-mcp : le modèle entre dans une ligne de commande shell,
 # alors un champ qui n'y répond pas met la tâche en erreur, rien n'est lancé.
 MODELE = re.compile(r"^(?:fable|opus|sonnet|haiku|claude-[a-z0-9]+(?:-[a-z0-9]+){1,5})$")
+# The notice Claude Code writes to the transcript (system/informational) when the
+# app archives or ends the session. Match the text, not the code: 4090 also
+# covers other disconnects (another device, stale registration, region move).
+ARCHIVE_NOTICE = "Remote Control disconnected — this session was ended or archived from another device or app"
+ARCHIVE_DELAY = 300           # seconds after the notice before closing
+TAIL = 200_000                # bytes read at the end of the transcript for the last event
+LAST_EVENT = r"""fromjson? | select(type == "object" and .timestamp != null)
+| {type, subtype, timestamp, content: (if .type == "system" then .content else null end)}"""
 # Les fenêtres fixes, dans l'ordre de leur numéro (la première au 1). Même
 # liste que console-claude-session (homelab.console.claudeFixedWindows).
 FIXES = os.environ.get("LABO_FENETRES_FIXES", "backlog alertes-matinales").split()
@@ -532,6 +548,27 @@ def protegee(t, cible):
     return None
 
 
+def close_refusal(t, cible, window_count):
+    """Guards shared by every closure of an open window: why not, or None."""
+    if window_count <= 1:
+        return "c'est la dernière fenêtre de la session claude"
+    if tm("display-message", "-p", "-t", cible, "#{@claude_session_id}").stdout.strip() != t.get("session"):
+        return "la fenêtre a changé (id de session différent)"
+    if lit_ecran(ecran(cible))[0] == "travaille":
+        return "la session travaille encore"
+    return None
+
+
+def drop_window(tid, t, cible, closure, default_summary):
+    """Kill the window and record it in the ConfigMap."""
+    tm("kill-window", "-t", cible)
+    if MANUELLE.match(tid):
+        ecrit(lambda data: data.pop(tid, None))
+    else:
+        maj(tid, lambda tache: tache.pop("apercu", None), etat="terminee", fin=maintenant(),
+            fermeture={**closure, "etat": "fermee"}, resume=t.get("resume") or default_summary)
+
+
 def ferme(tid, t, cible, fermee, nb_fenetres):
     """Ferme la fenêtre si la fermeture est demandée et permise. Rend True si fermée."""
     f = t.get("fermeture") or {}
@@ -544,27 +581,78 @@ def ferme(tid, t, cible, fermee, nb_fenetres):
         raison = fermee
     elif age > MESSAGE_VALIDE:
         raison = f"demande trop vieille ({int(age // 60)} min) : redemande à Ludo"
-    elif nb_fenetres <= 1:
-        raison = "c'est la dernière fenêtre de la session claude"
-    elif tm("display-message", "-p", "-t", cible, "#{@claude_session_id}").stdout.strip() != t.get("session"):
-        raison = "la fenêtre a changé (id de session différent)"
-    elif lit_ecran(ecran(cible))[0] == "travaille":
-        raison = "la session travaille encore"
     else:
-        raison = None
+        raison = close_refusal(t, cible, nb_fenetres)
     fait = {**f, "traite": maintenant()}
     if raison:
         maj(tid, fermeture={**fait, "etat": "refusee", "erreur": raison})
         journal(f"{tid} : fermeture refusée : {raison}")
         return False
-    tm("kill-window", "-t", cible)
-    if MANUELLE.match(tid):
-        ecrit(lambda data: data.pop(tid, None))
-    else:
-        maj(tid, lambda tache: tache.pop("apercu", None), etat="terminee", fin=maintenant(),
-            fermeture={**fait, "etat": "fermee"},
-            resume=t.get("resume") or "Session fermée à la demande de Ludo, sans résumé.")
+    drop_window(tid, t, cible, fait, "Session fermée à la demande de Ludo, sans résumé.")
     journal(f"{tid} : fenêtre {t.get('fenetre')} fermée à la demande de Ludo")
+    return True
+
+
+def archive_notice_time(sid):
+    """When the archive notice was written, if it is the LAST timestamped event; else None.
+
+    Only Claude Code's system entry counts: the same sentence in a message, a
+    tool result or a task prompt has another type. Anything after it (resume,
+    reconnect, message, command) is timestamped and cancels the notice.
+    """
+    path = transcript(sid)
+    if not path:
+        return None
+    r = console("sh", "-c", 'tail -c "$1" "$2" | jq -cR "$3" | tail -n 1', "sh", str(TAIL), path,
+                LAST_EVENT, verifie=False)
+    try:
+        e = json.loads(r.stdout)
+        if (e.get("type"), e.get("subtype")) != ("system", "informational"):
+            return None
+        if not str(e.get("content") or "").startswith(ARCHIVE_NOTICE):
+            return None
+        return datetime.fromisoformat(e["timestamp"])
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+def same_process_disconnected(cible, sid, notice):
+    """The window's Claude Code is the one that got the notice, idle, without Remote Control.
+
+    From ~/.claude/sessions/<pid>.json. A resume (--resume, cold boot) is a
+    process younger than the notice, /clear changes the id, a reconnect sets
+    bridgeSessionId again.
+    """
+    pid = tm("display-message", "-p", "-t", cible, "#{pane_pid}").stdout.strip()
+    if not pid.isdigit():
+        return False
+    r = console("cat", f"{HOME}/.claude/sessions/{pid}.json", verifie=False)
+    try:
+        p = json.loads(r.stdout)
+        return (p["sessionId"] == sid and p["status"] == "idle" and not p.get("bridgeSessionId")
+                and p["startedAt"] / 1000 < notice.timestamp())
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def close_archived(tid, t, cible, window_count):
+    """Close the window of a session archived in the Claude app. True if closed.
+
+    No journal line when it stays open: the question comes back every pass.
+    """
+    if cible is None or protegee(t, cible):
+        return False
+    notice = archive_notice_time(t.get("session"))
+    if notice is None or (datetime.now(timezone.utc) - notice).total_seconds() < ARCHIVE_DELAY:
+        return False
+    if not same_process_disconnected(cible, t["session"], notice):
+        return False
+    # No dialog, no draft (boite() ignores the dimmed suggestion; None = no box).
+    if close_refusal(t, cible, window_count) or lit_ecran(ecran(cible))[0] != "attend" or boite(cible) != "":
+        return False
+    closure = {"demande": notice.isoformat(timespec="seconds"), "traite": maintenant(), "cause": "archived"}
+    drop_window(tid, t, cible, closure, "Session archivée dans l'appli Claude, sans résumé.")
+    journal(f"{tid}: window {t.get('fenetre')} closed, session {t['session']} archived in the Claude app")
     return True
 
 
@@ -591,7 +679,7 @@ def renomme(tid, t, cible, fermee, fenetres):
         raison = "la fenêtre a changé (id de session différent)"
     elif lit_ecran(ecran(cible))[0] != "attend":
         raison = "la session n'est pas au repos (elle travaille ou montre un dialogue)"
-    elif saisie(cible) != "":
+    elif boite(cible) != "":
         raison = "la boîte de saisie contient déjà un brouillon (ou n'est pas à l'écran)"
     else:
         raison = None
@@ -715,6 +803,9 @@ def main():
                     fenetres[nouveau] = fenetres.pop(fenetre)
                     sessions[nouveau] = sessions.pop(fenetre)
                     continue   # l'aperçu au passage suivant, sous le nouveau nom
+                if close_archived(tid, t, cible, len(fenetres)):
+                    fenetres.pop(fenetre)
+                    continue
                 apercu(tid, t, cible)
             except (RuntimeError, subprocess.TimeoutExpired, ValueError, TypeError) as e:
                 journal(f"{tid} : {e}")
