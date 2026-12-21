@@ -27,7 +27,9 @@ ROOT=$(cd "$HERE/.." && pwd)
 KEY=${DRIFT_KEY:-/keys/nixos-drift/id_ed25519}
 REPO_KEY=${DRIFT_REPO_KEY:-/keys/nixos-drift/repo_ed25519}
 KUMA_PUSH_URL=${KUMA_PUSH_URL:-}
-REMOTE=${DRIFT_REMOTE:-git@github.com:ludorl82/nixos-iac.git}
+# Over https and without a key since 2026-12-21: this repository is public,
+# and the deploy key the event carries belongs to the private one.
+REMOTE=${DRIFT_REMOTE:-https://github.com/ludorl82/nixos-iac.git}
 
 push() { # push <up|down> <msg>
   [ -n "$KUMA_PUSH_URL" ] || { echo "drift: no KUMA_PUSH_URL — no heartbeat pushed"; return 0; }

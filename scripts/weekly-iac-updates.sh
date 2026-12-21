@@ -28,12 +28,30 @@ export PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin
 # rebuild includes the Pi, which is slow, and the night is when nobody needs
 # the bastion. The hour, not an argument: a forced-command key that took
 # arguments would give back the generality the restriction exists to remove.
+
+# The hosts follow nixos-iac-private, which pins this repository (see
+# pin-private.sh). Until that pin has its own event, both runs of this key
+# bring it in step: before judging the canary, so the private branch mirrors
+# what is judged, and after, so a promotion reaches the fleet the same
+# evening instead of the next morning. From this script's own checkout (the
+# one run-from-master.sh just refreshed), not a person's working tree.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+pin() {
+  echo "=== nixos-iac-private: pin ==="
+  "$HERE/pin-private.sh" || { echo "BROKEN: pin-private.sh failed"; return 1; }
+}
+
 if [ "$(date +%H)" -ge 18 ]; then
+  rc=0
+  pin || rc=1
   echo "=== nixos-iac flake.lock canary: promote or roll back ==="
-  exec "$HOME/git/ludorl82/nixos-iac/scripts/flake-canary.sh"
+  "$HOME/git/ludorl82/nixos-iac/scripts/flake-canary.sh" || rc=1
+  pin || rc=1
+  exit $rc
 fi
 
 rc=0
+pin || rc=1
 
 if [ "$(date +%u)" = 7 ]; then
   echo "=== nixos-iac flake.lock ==="
@@ -44,6 +62,9 @@ if [ "$(date +%u)" = 7 ]; then
 else
   echo "=== nixos-iac flake.lock: Sundays only, skipped ==="
 fi
+
+# A Sunday bump has just been pushed to `canary`: mirror it.
+[ "$(date +%u)" = 7 ] && { pin || rc=1; }
 
 echo "=== k3s-iac renovate ==="
 # Run the runner that is in k3s-iac main, from a clone this job owns — not
