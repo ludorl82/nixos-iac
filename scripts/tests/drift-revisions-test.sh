@@ -119,5 +119,57 @@ run "la liste vient de hosts/ (6 hotes)" \
   "{'worker3':'$M','worker4':'$M','worker5':'$M','bob':'$M','aws':'$M','arcade1':'$M'}" \
   "$M" "" 0 "arcade1: ok"
 
+# --- a host that deploys at its next boot (the arcades, comin "boot") --------
+# runnext <name> <answers> <staged answers> <master> <expected rc> <grep>
+runnext() {
+  local name=$1 answers=$2 staged=$3 master=$4 want_rc=$5 want=$6
+  local out rc
+  out=$(python3 - "$MOD" "$ROOT/repo" "$master" <<EOF
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("dr", sys.argv[1])
+dr = importlib.util.module_from_spec(spec); spec.loader.exec_module(dr)
+answers = $answers
+staged = $staged
+asked = []
+def nxt(h, k):
+    asked.append(h); return staged.get(h, "")
+lines, failures = dr.check(sys.argv[2], sys.argv[3], None,
+                           prober=lambda h, k: (answers.get(h, ""), "no answer"),
+                           next_prober=nxt)
+print("\n".join(lines)); print("asked-next:" + ",".join(asked))
+sys.exit(1 if failures else 0)
+EOF
+)
+  rc=$?
+  if [ "$rc" = "$want_rc" ] && grep -q "$want" <<<"$out"; then
+    say "$name" ok; pass=$((pass+1))
+  else
+    say "$name" FAIL; printf '        rc=%s (attendu %s)\n        %s\n' "$rc" "$want_rc" "$(tr '\n' ' ' <<<"$out")"
+    failed=$((failed+1))
+  fi
+}
+ALL="'worker3':'$M','worker4':'$M','worker5':'$M','bob':'$M','aws':'$M'"
+
+# THE REGRESSION (2026-12-21): an arcade that is on runs the revision of its
+# last boot and has master staged for the next one
+runnext "arcade en retard, master pret pour le prochain demarrage -> vert" \
+  "{$ALL,'arcade1':'$X'}" "{'arcade1':'$M'}" "$M" 0 "arcade1: ok at its next boot (1111111 staged, runs 3333333)"
+
+# staged, but not what master says either
+runnext "arcade en retard, autre chose de pret -> STALE" \
+  "{$ALL,'arcade1':'$X'}" "{'arcade1':'$C'}" "$M" 1 "arcade1: STALE at 3333333"
+
+# a host that switches live answers its running revision to 'next'
+runnext "hote ordinaire en retard, 'next' = ce qui tourne -> STALE" \
+  "{'worker3':'$M','worker4':'$M','worker5':'$M','bob':'$X','aws':'$M','arcade1':'$M'}" "{'bob':'$X'}" "$M" 1 "bob: STALE at 3333333"
+
+# a host that predates the verb answers nothing
+runnext "hote sans le verbe 'next' -> STALE" \
+  "{$ALL,'arcade1':'$X'}" "{}" "$M" 1 "arcade1: STALE at 3333333"
+
+# a host in step is not asked a second question
+runnext "parc en phase : 'next' n'est demande a personne" \
+  "{$ALL,'arcade1':'$M'}" "{}" "$M" 0 "^asked-next:$"
+
 printf '\n%d passed, %d failed\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

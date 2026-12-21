@@ -141,6 +141,17 @@ for r in "${REPOS[@]}"; do
   fi
 
   # --- sanitize (the gate is fail-closed and lives inside this script) ----
+  # The host map (which names stay masked) lives in nixos-iac-private since
+  # 2026-12-21. A sanitizer looks for a checkout "beside" itself, which a
+  # dedicated clone does not have: name the file outright. The clone the pin
+  # job refreshes every five minutes first, then the shared checkout. No map:
+  # LAB_HOST_MAP stays unset and the sanitizer refuses, as it should.
+  if [ -z "${LAB_HOST_MAP:-}" ]; then
+    for cand in "$HOME/.iac-updates/nixos-iac-private/scripts/host-map.env" \
+                "$GIT_BASE/nixos-iac-private/scripts/host-map.env"; do
+      [ -r "$cand" ] && { export LAB_HOST_MAP="$cand"; break; }
+    done
+  fi
   out="$work/$r-public"
   if ! "$src/scripts/sanitize-public.sh" "$out" >"$work/$r.log" 2>&1; then
     log "$r: sanitizer REFUSED the tree — not publishing"

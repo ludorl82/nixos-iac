@@ -23,7 +23,9 @@ two ways nobody could see in a diff:
 
 The verdicts:
 
-    ok           the host runs what it is supposed to run
+    ok           the host runs what it is supposed to run, or (a host that
+                 deploys at its next boot: the arcades) has it staged for
+                 that boot and still runs the revision before
     STALE        it answered, and with the wrong revision  -> FAILS
     unverifiable an always-on host did not answer          -> FAILS
     off          an on-demand host did not answer          -> fine
@@ -57,14 +59,13 @@ def fleet(repo_root):
                   and os.path.isdir(os.path.join(hosts_dir, h)))
 
 
-def ssh_revision(host, key):
-    """Ask a host what git revision built it. ('', reason) when it will not say."""
+def _ask(host, key, verb):
     try:
         p = subprocess.run(
             ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
              "-o", "StrictHostKeyChecking=accept-new",
              "-o", "UserKnownHostsFile=/tmp/nd_kh2",
-             f"driftcheck@{host}.tptpt.in", "true"],
+             f"driftcheck@{host}.tptpt.in", verb],
             capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
         return "", "timed out"
@@ -74,14 +75,31 @@ def ssh_revision(host, key):
     return rev, ""
 
 
-def check(repo_root, master, canary=None, key=None, prober=None, only=None):
+def ssh_revision(host, key):
+    """Ask a host what git revision built it. ('', reason) when it will not say."""
+    return _ask(host, key, "true")
+
+
+def ssh_next(host, key):
+    """Ask a host what revision it will run after its next boot (drift-ctl
+    `next`). A host that switches live answers its running revision; one that
+    predates the verb answers nothing, and is judged on `revision` alone."""
+    rev, _ = _ask(host, key, "next")
+    return rev if re.fullmatch(r"[0-9a-f]{40}", rev) else ""
+
+
+def check(repo_root, master, canary=None, key=None, prober=None, only=None,
+          next_prober=None):
     """Compare every host's running revision to what it should be running.
 
     Returns (lines, failures). `canary` is the tip of the canary branch, or
     None when no canary is in flight; it is accepted ONLY on hosts that
     declare labo.canary, and only while it differs from master.
     """
-    prober = prober or ssh_revision
+    # The real `next` probe goes with the real prober only: a test that
+    # injects one and not the other must not reach the fleet.
+    if prober is None:
+        prober, next_prober = ssh_revision, next_prober or ssh_next
     hosts_dir = os.path.join(repo_root, "hosts")
     hosts = fleet(repo_root)
     if only:
@@ -110,6 +128,12 @@ def check(repo_root, master, canary=None, key=None, prober=None, only=None):
         if rev in allowed:
             which = "canary" if rev != master else master[:7]
             lines.append(f"{h}: ok ({which})")
+            continue
+        # Behind, but is the right revision staged for its next boot? Asked
+        # only now, so a host that is in step costs one probe as before.
+        staged = next_prober(h, key) if next_prober else ""
+        if staged and staged != rev and staged in allowed:
+            lines.append(f"{h}: ok at its next boot ({staged[:7]} staged, runs {rev[:7]})")
         else:
             lines.append(f"{h}: STALE at {rev[:7]}")
             failures.append(f"{h}={rev[:7]}")

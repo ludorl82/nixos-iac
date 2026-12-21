@@ -91,6 +91,11 @@ say "and the other two ways of asking for the same thing"
 out=$(ctl ""); is "empty command"      "$out" "$REV"
 out=$(ctl "revision"); is "explicit verb" "$out" "$REV"
 
+say "'next': with nothing staged for the next boot, it is the running revision"
+out=$(ctl "next"); rc=$?
+is "exits 0" "$rc" "0"
+is "prints the revision" "$out" "$REV"
+
 say "the revision answer is exactly one line and nothing else"
 is "one line" "$(ctl 'true' | wc -l)" "1"
 is "no stderr" "$(ctl 'true' >/dev/null; wc -c < "$ROOT/err")" "0"
@@ -125,7 +130,7 @@ say "anything else is refused, loudly, and on stderr"
 out=$(ctl "rm -rf /"); rc=$?
 is   "non-zero"        "$rc" "1"
 is   "nothing on stdout" "$out" ""
-has  "says what it knows" "$(cat "$ROOT/err")" "drift-ctl knows 'revision' and 'gpus'"
+has  "says what it knows" "$(cat "$ROOT/err")" "drift-ctl knows 'revision', 'next' and 'gpus'"
 
 say "extra words after a known verb do not change it"
 out=$(ctl "revision --and-something-else"); is "still the revision" "$out" "$REV"
