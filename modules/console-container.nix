@@ -61,15 +61,16 @@ let
   # runs on qwen4 at home now and nothing goes to Alibaba any more: the session
   # is retired (Ludo, 2026-12-09) and console-qwen-session closes it.
   # Ludo's OWN OpenCode in the console (2026-12-07): plain `opencode` talks to
-  # qwen4 on bob: 384k since 2026-12-18 (Q6 weights, four cards), 256k from
-  # the move to llama-server (2026-12-1x), 128k before. The GLOBAL config, so it is the default
+  # qwen4 on bob: 192k per request since 2026-12-21 (two slots), 384k from
+  # 2026-12-18 (Q6 weights, four cards), 256k from the move to llama-server
+  # (2026-12-1x), 128k before. The GLOBAL config, so it is the default
   # anywhere in the console.
   #
-  # The 384k is the SERVER's: llama-server is started with -c 393216 and one
-  # slot (hosts/bob/configuration.nix), and /v1 takes no context size.
-  # Measured 2026-12-18: a 376,809-token prompt read whole (4/4 facts found,
-  # 1,065 tok/s). `limit.context` tells OpenCode when to compact; it must
-  # match the server.
+  # The 192k is the SERVER's: llama-server is started with -c 393216 and two
+  # slots (-np 2, hosts/bob/configuration.nix), so each request gets 196608;
+  # /v1 takes no context size. `limit.context` tells OpenCode when to compact;
+  # it must match the slot, or a long session overflows it instead of
+  # compacting.
   #
   # `opencode run` in a script: give it </dev/null, or it waits for stdin.
   opencodeLocalConfig = pkgs.writeText "opencode.jsonc" (builtins.toJSON {
@@ -82,10 +83,10 @@ let
       # bob's firewall opens 11434 to the LAN (hosts/bob/configuration.nix).
       options.baseURL = "http://bob.tptpt.in:11434/v1";
       models.qwen4 = {
-        name = "Qwen4-35B-A3B (384k, bob)";
+        name = "Qwen4-35B-A3B (192k, bob)";
         tool_call = true;
         reasoning = true;
-        limit = { context = 393216; output = 32768; };
+        limit = { context = 196608; output = 32768; };
       };
     };
     model = "bob/qwen4";

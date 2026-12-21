@@ -1098,12 +1098,13 @@ QWEN_COST_USD=0
 qwen_settings() {
   mkdir -p "$QWEN_HOME/.qwen"
   # Rewritten every time, not only when missing: the window follows the
-  # server (393216 since 2026-12-18; compacts at ~76 %, as 200000 did at
-  # 256k), and a file kept from before would hold the old one.
+  # server's slot (196608 since 2026-12-21, two slots; compacts at ~76 %, as
+  # 300000 did at 384k and 200000 at 256k), and a file kept from before would
+  # hold the old one.
   cat > "$QWEN_HOME/.qwen/settings.json" <<'JSON'
 {
   "privacy": { "usageStatisticsEnabled": false },
-  "model": { "generationConfig": { "contextWindowSize": 300000 } },
+  "model": { "generationConfig": { "contextWindowSize": 150000 } },
   "memory": { "enableManagedAutoMemory": false, "enableManagedAutoDream": false,
               "enableAutoSkill": false, "enableTeamMemory": false }
 }
@@ -1206,7 +1207,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
   "provider": {"bob": {"npm": "@ai-sdk/openai-compatible", "name": "bob llama.cpp",
      "options": {"baseURL": base, "apiKey": "local"},
      "models": {model: {"name": model, "temperature": True, "reasoning": True, "tool_call": True,
-                        "limit": {"context": 393216, "output": 16384},
+                        "limit": {"context": 196608, "output": 16384},
                         "options": {"reasoningEffort": "none"}}}}},
   "model": f"bob/{model}",
   "tools": {t: False for t in ["webfetch", "websearch", "codesearch", "task", "todowrite", "todoread",

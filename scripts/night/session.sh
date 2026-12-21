@@ -154,7 +154,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
   "provider": {"bob": {"npm": "@ai-sdk/openai-compatible", "name": "bob's llama.cpp",
      "options": {"baseURL": base, "apiKey": "local"},
      "models": {model: {"name": model, "temperature": True, "reasoning": True, "tool_call": True,
-                        "limit": {"context": 393216, "output": 16384},
+                        "limit": {"context": 196608, "output": 16384},
                         "options": {"reasoningEffort": "none"}}}}},
   "model": f"bob/{model}",
   # The ONLY tools: those of night-mcp. `doom_loop: deny` stops a model that
