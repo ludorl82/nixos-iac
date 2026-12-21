@@ -3,8 +3,8 @@
 #
 #   labo-lire <hôte> <commande> [arguments…]
 #
-# Pour Qwen Code, qui consulte le labo mais ne le change jamais (les
-# changements restent à Claude) : `ssh` direct lui est refusé, et ceci est son
+# Pour les agents locaux (Qwen Code à l'origine, OpenCode aujourd'hui), qui
+# consultent le labo mais ne le changent jamais (les changements restent à Claude) : `ssh` direct lui est refusé, et ceci est son
 # seul chemin vers les hôtes. La commande passe par une LISTE BLANCHE de
 # lectures ; tout le reste est refusé avant même d'ouvrir la connexion. Pas de
 # sudo, pas de métacaractères du shell (; | & $ ` > < …) : la ligne arrive à

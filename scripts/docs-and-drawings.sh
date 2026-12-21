@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Diagram sync — headless Claude Code sessions with a hard boundary between
+# Diagram sync — headless model sessions with a hard boundary between
 # the private and public halves, driven deterministically from the console
 # container (Cronicle dials this via a forced-command SSH key).
 #
@@ -33,32 +33,21 @@
 #     never writes public content, and vice versa. Its one allowed file is
 #     mechanically gated by scan-public.py before commit.
 #
-# Models. Since 2026-09-13 every session runs on a hosted Qwen model on
-# Alibaba Cloud Model Studio, driven by Qwen Code (DIAGRAM_AUTHOR=qwen, the
-# default): qwen3.8-flash for every session — the QWEN_MODEL_* variables
-# below say why. DIAGRAM_AUTHOR=claude brings back the
+# Models. Since 2026-12-07 every session runs on qwen4 at home, on bob's
+# llama-server: A and C through the guided OpenCode harness of scripts/night/,
+# B and D through OpenCode itself (DIAGRAM_AUTHOR=local, the default). Nothing
+# private leaves the house at night. DIAGRAM_AUTHOR=claude brings back the
 # Claude Code sessions that ran here before, pinned per session (A, C, B on
 # Opus 5; D on Sonnet 5), and the test harness uses it because a stub
 # `claude` is what it knows how to fake.
 #
-# Why that model, and why an agent rather than the fixed harness that was
-# tried first: the planted-lies bench of 2026-09-13 (five false sentences in
-# the architecture drawing, three draws each). In the real session B, Opus 5
-# corrected 15/15 and Sonnet 5 0/15; through Qwen Code, qwen3.8-max corrected
-# 5/5 and the 3.5 generation nothing at all; and the same models did WORSE in
-# a fixed judge-only harness than as agents. The lab's own 35B model was
-# excluded by the same bench (0 everywhere, quantised or not). Written up on
-# labodeludo.dev under « Cinq mensonges plantés dans un dessin ».
-#
-# What the switch buys is a daily cadence: ~5 $US for a heavy Sunday, well
-# under a dollar for a quiet day, against Opus's equivalent that only fit
-# because a subscription absorbed it. What it costs is that sessions A and C
-# now send the private repos to a hosted model in Singapore — decided by the
-# user on 2026-09-13, stated in the site's privacy policy, not to be
-# rediscovered here as a leak.
+# From 2026-09-13 to 2026-12-07 the sessions ran on a hosted Qwen model
+# (qwen3.8-flash, Alibaba Cloud Model Studio) through Qwen Code. That path was
+# removed on 2026-12-21 (Ludo: « retirer qwen code »); git history has it.
 #
 # Cheap skip: when neither the private repos nor the public snapshots moved
-# since the last run, no Claude session is started at all.
+# since the last run, no session is started at all (A and C excepted when
+# local: they run their rotation every night).
 #
 # Honesty: Kuma push at the end (so a silent night still beats a dead job —
 # the monitor fires on ABSENCE), ntfy summary when something changed or
@@ -228,9 +217,6 @@ STATE="$STATE_DIR/last-heads$SUFFIX"
 # where a redraw goes when it cannot reach the remote — outside every repo
 # and outside the scratch dir, which is exactly what makes it survive
 RESCUE_DIR="$STATE_DIR/rescue"
-# the exact request the content filter refused, kept seven days — see
-# keep_refused_requests
-REFUSED_DIR="$STATE_DIR/refused"
 # overridable for the same reason KUMA_PUSH_URL is: so the test harness can
 # point the drift gate at a fixture instead of the live status page
 KUMA_STATUS="${KUMA_STATUS:-https://kuma.tptpt.in/api/status-page/heartbeat/iac-drift}"
@@ -249,30 +235,21 @@ LOG_PREFIX="docs-and-drawings"
 [ -n "$SUFFIX" ] && LOG_PREFIX="docs-and-drawings[$LETTERS]"
 [ "$NIGHT_SHADOW" = 1 ] && LOG_PREFIX="docs-and-drawings[shadow]"
 
-# Who writes the deliverables: `qwen` (Qwen Code, hosted model — see the
-# header) or `claude` (the Claude Code sessions of before). Qwen Code keeps
-# its settings, transcripts and usage ledger under $HOME/.qwen; the pipeline
-# gets its own HOME so it never touches the console user's interactive setup.
-AUTHOR="${DIAGRAM_AUTHOR:-qwen}"
-# One model, qwen3.8-flash, measured twice on 2026-09-13 with planted lies in
-# Qwen Code: B (public drawing) 15/15 corrected over three draws, the same
-# score as Opus 5 and qwen3.8-max, at 0.06 USD a run; A (private doc,
-# current-state.md vs the four repos) 5/5 corrected on one draw, zero false
-# alarms on the intact doc, and the real GPU/embeddings drift of that evening
-# fixed in all six runs, at ~0.15 USD a run. Two variables so a session can be
-# moved back to max from the env if its reconciliations ever disappoint.
-QWEN_MODEL_PUBLIC="${QWEN_MODEL_PUBLIC:-qwen3.8-flash}"
-QWEN_MODEL_PRIVATE="${QWEN_MODEL_PRIVATE:-qwen3.8-flash}"
-QWEN_BASE="${QWEN_BASE:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}"
-QWEN_HOME="$HOME/.config/qwen-pipeline"
-# Who draws B and D. `local` (THE DEFAULT since 2026-12-07, Ludo: « fais passer
-# b et d sur le modèle local aussi », « on peut utiliser opencode plutôt que qwen
-# code ») = OpenCode on qwen4 at bob's Ollama, its own built-in tools (read,
-# edit, grep, glob) and only the shell commands the task names: nothing leaves
-# the house at night any more. The bench of 2026-12-05 had qwen4 level with the
-# hosted flash on B (11/15 vs 12/15, through Qwen Code; intact drawings
-# untouched). `hosted` brings back Qwen Code on Model Studio for B and D.
-AUTHOR_PUBLIC="${DIAGRAM_AUTHOR_PUBLIC:-local}"
+# Who writes the deliverables: `local` (THE DEFAULT) = qwen4 on bob, A and C
+# through the guided harness of scripts/night/ (README there; Ludo,
+# 2026-12-07: « je veux qu'on bascule tout de suite »), B and D through
+# OpenCode (Ludo, 2026-12-07: « fais passer b et d sur le modèle local
+# aussi », « on peut utiliser opencode plutôt que qwen code »): its own
+# built-in tools (read, edit, grep, glob) and only the shell commands the task
+# names. A and C write only the simple facts they can prove; everything else
+# goes to labo/nuit/incertitudes.md for Opus's weekly pass. Cronicle reaches
+# this script through a forced-command key, which passes no environment, so
+# the default IS what runs. `claude` = the Claude Code sessions of before.
+AUTHOR="${DIAGRAM_AUTHOR:-local}"
+case "$AUTHOR" in
+  local|claude) ;;
+  *) echo "docs-and-drawings: DIAGRAM_AUTHOR='$AUTHOR' is not local or claude (Qwen Code was removed on 2026-12-21)" >&2; exit 2 ;;
+esac
 LOCAL_BASE="${LOCAL_BASE:-http://bob.tptpt.in:11434/v1}"
 LOCAL_MODEL="${LOCAL_MODEL:-qwen4}"
 # Wall clock of a local B or D session, in minutes. The Cronicle event is killed
@@ -282,30 +259,7 @@ LOCAL_WALL_MIN="${LOCAL_WALL_MIN:-20}"
 # B/D's system prompt, from the master copy run-from-master keeps (the shared
 # checkout under $GIT_BASE can be weeks behind, and would not have it)
 PROMPTS_DIR="${PROMPTS_DIR:-${RUN_FROM_MASTER_REPO:-$HOME/.cache/nixos-iac}/scripts/prompts}"
-# USD per 1M tokens — input, cached input, output — for the summary line only.
-# The cached rate is MEASURED, not read: Model Studio's page says 20 % of input
-# for most models but "see the console" for qwen3.8-max, and the first billed
-# run (2026-09-13, 11.6M tokens, 96 % cached) came to 3.20 USD where 20 %
-# would have been 5.96 — that is ~7.5 % of input. Re-check against the bill
-# after a month; the summary is only as honest as this line.
-QWEN_PRICE_IN=2; QWEN_PRICE_CACHED=0.15; QWEN_PRICE_OUT=6
-# flash: 0.15 / 0.47 list; cache assumed at the same ~7.5 % share of input
-QWEN_FLASH_PRICE_IN=0.15; QWEN_FLASH_PRICE_CACHED=0.011; QWEN_FLASH_PRICE_OUT=0.47
-# The key is read from KeePass at run time (same hop the other consoles use)
-# and lives only in this process's environment — never in a file, never on a
-# command line. QWEN_API_KEY in the environment (the test harness) wins.
-QWEN_API_KEY="${QWEN_API_KEY:-}"
-# Who reconciles the PRIVATE documents (sessions A and C). `night` = qwen4 on bob,
-# LOCAL, through the guided OpenCode harness in scripts/night/ (README there):
-# nothing private leaves the house, the night writes only the simple facts it
-# can prove, and everything else goes to labo/nuit/incertitudes.md for Opus's
-# weekly pass. THE DEFAULT since 2026-12-07 (Ludo: « je veux qu'on bascule
-# tout de suite », no shadow fortnight): Cronicle reaches this script through a
-# forced-command key, which passes no environment, so the default IS the switch.
-# DIAGRAM_AUTHOR_PRIVATE=qwen brings back the hosted sessions for A and C.
-# B and D (public data only) stay on the hosted model until their own harness.
-AUTHOR_PRIVATE="${DIAGRAM_AUTHOR_PRIVATE:-night}"
-[ "$NIGHT_SHADOW" = 1 ] && AUTHOR_PRIVATE=night
+[ "$NIGHT_SHADOW" = 1 ] && AUTHOR=local
 # The harness is read from the master copy run-from-master keeps — the snapshot
 # this script re-execs from lives in /tmp, beside nothing.
 NIGHT_DIR="${NIGHT_DIR:-${RUN_FROM_MASTER_REPO:-$HOME/.cache/nixos-iac}/scripts/night}"
@@ -1071,106 +1025,17 @@ night_words() {
   sort -u -o "$out" "$out"
 }
 
-# One author function for the four sessions, so the backend is chosen in one
-# place and every call site reads the same. Both backends get the same prompt
-# text, the same working directory and the same shell allowlist (expressed
-# for each tool in its own syntax); what differs is the harness.
+# One author function for the sessions that are not the night's guided
+# harness (B and D when local; all four under claude), so the backend is
+# chosen in one place and every call site reads the same. Both backends get
+# the same prompt text, the same working directory and the same shell
+# allowlist (expressed for each tool in its own syntax); what differs is the
+# harness.
 #
 #   run_author <label> <dir> <prompt-text> <turns> <wall> <shell-cmd>...
 #
-# Qwen Code flags, each earned on the bench: --bare (its default request is
-# 20k tokens of tool schemas plus a hidden memory-writing subagent; --bare is
-# 4.7k and none of that); --exclude-tools for the three --bare leaves that no
-# session needs; --approval-mode auto-edit with an explicit --allowed-tools
-# list (NB: its allowlist gates edits and "risky" commands only — read-only
-# shell such as cat/ls/grep runs regardless, which is the same boundary the
-# Claude sessions had, since Read was never restricted either);
-# --max-session-turns (exit 53) and --max-wall-time (exit 55) so a runaway
-# agent ends as a labelled failure, not a hung job. The API key goes in the
-# ENVIRONMENT of that one process, never on its command line.
-#
-# The ledger: Qwen Code appends one JSON line per session to
-# $QWEN_HOME/.qwen/usage_record.jsonl, with input/cached/output tokens. That
-# is what the cost in the summary is computed from — not from a counter of
-# our own, which the bench showed undercounts by 3x when a model reports no
-# cache and burns tokens re-reading.
-QWEN_COST_USD=0
-qwen_settings() {
-  mkdir -p "$QWEN_HOME/.qwen"
-  # Rewritten every time, not only when missing: the window follows the
-  # server (393216 since 2026-12-18; compacts at ~76 %, as 200000 did at
-  # 256k), and a file kept from before would hold the old one.
-  cat > "$QWEN_HOME/.qwen/settings.json" <<'JSON'
-{
-  "privacy": { "usageStatisticsEnabled": false },
-  "model": { "generationConfig": { "contextWindowSize": 300000 } },
-  "memory": { "enableManagedAutoMemory": false, "enableManagedAutoDream": false,
-              "enableAutoSkill": false, "enableTeamMemory": false }
-}
-JSON
-}
-qwen_ledger_cost() { # cost of the LAST ledger line, in USD, printed
-  python3 - "$QWEN_HOME/.qwen/usage_record.jsonl" \
-    "$QWEN_PRICE_IN" "$QWEN_PRICE_CACHED" "$QWEN_PRICE_OUT" \
-    "$QWEN_FLASH_PRICE_IN" "$QWEN_FLASH_PRICE_CACHED" "$QWEN_FLASH_PRICE_OUT" <<'PY'
-import json, sys
-try:
-    last = open(sys.argv[1]).read().strip().splitlines()[-1]
-    models = json.loads(last)["models"]
-except Exception:
-    print("0.00"); sys.exit()
-max_p, flash_p = tuple(map(float, sys.argv[2:5])), tuple(map(float, sys.argv[5:8]))
-usd = 0.0
-for name, u in models.items():
-    pin, pcached, pout = flash_p if "flash" in name else max_p
-    cached = u.get("cachedTokens", 0)
-    usd += ((u["inputTokens"] - cached) * pin + cached * pcached + u["outputTokens"] * pout) / 1e6
-print(f"{usd:.2f}")
-PY
-}
-# KEEP THE REQUEST THE FILTER REFUSED, AND ONLY THAT ONE (2026-09-17).
-#
-# Session C was refused three times in two days, and the refused requests
-# could not be studied afterwards: rebuilt from Qwen Code's chat record and
-# replayed 17 times against the same model — in its exact envelope, tools and
-# streaming included, with and without the reasoning, up to a full generation —
-# not one of them was refused again. Either the filter is not deterministic or
-# the rebuild missed something, and only the request as sent can tell which.
-#
-# So every session logs its API calls (--openai-logging), and this keeps the
-# ones whose ERROR is the content filter — judged on the logged error field,
-# never by grepping the file: a session that reads this script or history.md
-# carries the marker in its request text. Everything else is deleted: a
-# session resends its whole conversation on every request, so a full log is
-# tens of MB a night. The log holds the private documents, not the key
-# (checked); it never leaves the console, 0700, pruned after seven days.
-#
-#   keep_refused_requests <label> <request-log dir>
-keep_refused_requests() {
-  local label="$1" dir="$2" kept
-  [ -d "$dir" ] || return 0
-  kept=$(python3 - "$dir" "$REFUSED_DIR" <<'PY' || true
-import glob, json, os, shutil, sys
-src, dst = sys.argv[1:3]
-for f in sorted(glob.glob(os.path.join(src, "*.json"))):
-    try:
-        err = json.load(open(f)).get("error")
-    except Exception:
-        continue
-    if err and "DataInspectionFailed" in json.dumps(err):
-        os.makedirs(dst, mode=0o700, exist_ok=True)
-        to = os.path.join(dst, os.path.basename(src) + "-" + os.path.basename(f))
-        shutil.move(f, to)
-        print(to)
-PY
-)
-  rm -rf "$dir"
-  if [ -d "$REFUSED_DIR" ]; then find "$REFUSED_DIR" -type f -mtime +7 -delete 2>/dev/null || true; fi
-  [ -z "$kept" ] || log "$label: refused request kept for study: $kept"
-  return 0
-}
-# B and D through OpenCode on bob's qwen4 (AUTHOR_PUBLIC=local). Same contract
-# as the Qwen Code branch: same prompt, same working directory, the same shell
+# B and D through OpenCode on bob's qwen4 (AUTHOR=local). Same contract as the
+# Claude Code branch: same prompt, same working directory, the same shell
 # allowlist, a step ceiling and a wall clock. Its config lives in a HOME of its
 # own, rebuilt every run, so Ludo's own OpenCode setup is never read or touched.
 #   run_author_opencode <label> <dir> <prompt> <steps> <wall> <shell-cmd>...
@@ -1253,102 +1118,10 @@ run_author() {
     [ "$label" = D ] && model=claude-sonnet-5
     for c in "$@"; do tools+=",Bash($c:*)"; done
     ( cd "$dir" && claude -p "$prompt" --model "$model" --allowedTools "$tools" --max-turns "$turns" ) || rc=$?
-  elif [ "$AUTHOR_PUBLIC" = local ] && { [ "$label" = B ] || [ "$label" = D ]; }; then
-    run_author_opencode "$label" "$dir" "$prompt" "$turns" "$wall" "$@" || rc=$?
   else
-    qwen_settings
-    local model="$QWEN_MODEL_PRIVATE"
-    case "$label" in B|D) model="$QWEN_MODEL_PUBLIC";; esac
-    local allowed=() c
-    for c in "$@"; do allowed+=("run_shell_command($c)"); done
-    # One name per session, even when two start in the same second — the
-    # retry after an API refusal does exactly that, and the second session
-    # was overwriting the refused one's transcript (and its kept request).
-    local stamp base n=1
-    base="$label-$(date -u +%Y%m%dT%H%M%SZ)"; stamp="$base"
-    while [ -e "$STATE_DIR/logs/$stamp.json" ]; do n=$((n + 1)); stamp="$base-$n"; done
-    local out="$STATE_DIR/logs/$stamp.json"
-    local reqlog="$STATE_DIR/requests/$stamp"
-    mkdir -p "$STATE_DIR/logs" && mkdir -p -m 700 "$STATE_DIR/requests"
-    ( cd "$dir" && HOME="$QWEN_HOME" QWEN_CODE_TELEMETRY_DISABLED=1 OPENAI_API_KEY="$QWEN_API_KEY" \
-        qwen -p "$prompt" --auth-type openai --openai-base-url "$QWEN_BASE" -m "$model" \
-        -o json --bare --exclude-tools notebook_edit get_goal update_goal \
-        --system-prompt "$(cat "$GIT_BASE/nixos-iac/scripts/prompts/qwen-author.md")" \
-        --approval-mode auto-edit --allowed-tools "${allowed[@]}" \
-        --max-session-turns "$turns" --max-wall-time "$wall" \
-        --openai-logging --openai-logging-dir "$reqlog" > "$out" 2> "$out.err" ) || rc=$?
-    local usd; usd=$(qwen_ledger_cost)
-    QWEN_COST_USD=$(python3 -c "print(f'{$QWEN_COST_USD + $usd:.2f}')")
-    # the model's own closing paragraph, for the job log — worth reading when
-    # a night went sideways, and never trusted for anything else
-    python3 - "$out" <<'PY' 2>/dev/null | sed "s/^/$LOG_PREFIX: $label says: /" | head -12
-import json, sys
-d = json.load(open(sys.argv[1]))
-r = next((x for x in d if x.get("type") == "result"), {}) if isinstance(d, list) else {}
-print((r.get("result") or "").strip()[:1500])
-PY
-    log "$label: $model, $usd USD this session"
-    case "$rc" in
-      53) log "$label: hit the turn ceiling ($turns)";;
-      55) log "$label: hit the wall-clock budget ($wall)";;
-    esac
-    # AN API REFUSAL IS NOT AGREEMENT, and the CLI will not tell us.
-    #
-    # 2026-09-16: the hosted model's content filter rejected session C's input
-    # outright — `[API Error: 400 InternalError.Algo.DataInspectionFailed]`,
-    # $0.00, not one file read. `qwen` still exited 0, so the driver went on to
-    # its delta check, saw no file had changed, and reported the most
-    # reassuring sentence it owns: "C: already matched the repos".
-    #
-    # That was always a false positive. It became a DURABLE one the same day,
-    # when reconcile_doc started remembering how far each session had read: a
-    # session that read nothing advanced its base as though it had read
-    # everything, and the next night would skip that window for good.
-    #
-    # So the transcript is searched for the marker. Any occurrence fails the
-    # session, including one that appears after real work: a session that
-    # errored part-way has not seen its whole window either, and the only safe
-    # thing to do with a partial pass is to refuse to bank it.
-    #
-    # Only where the CLI speaks, though — the assistant's text and the final
-    # result, which is where Qwen Code writes `[API Error: …]`. Not tool
-    # results: on 2026-10-02 session A read qwen-voice-bridge.py (it names the
-    # filter's code), the marker landed in the transcript as file content, and
-    # A was failed twice for reading its window correctly. A transcript that
-    # does not parse is still grepped whole: unreadable is not agreement.
-    if [ "$rc" = 0 ] && api_refused "$out"; then
-      log "$label: the API refused this session — NOT treating silence as agreement"
-      rc=60
-    fi
-    keep_refused_requests "$label" "$reqlog"
+    run_author_opencode "$label" "$dir" "$prompt" "$turns" "$wall" "$@" || rc=$?
   fi
   return "$rc"
-}
-
-# Did the API refuse this session? See the comment at its call in run_author.
-api_refused() { # api_refused <transcript.json>
-  python3 - "$1" <<'PY' 2>/dev/null
-import json, re, sys
-MARK = re.compile(r"\[API Error|DataInspectionFailed|InternalError\.")
-raw = open(sys.argv[1], errors="replace").read()
-try:
-    d = json.loads(raw)
-except ValueError:
-    sys.exit(0 if MARK.search(raw) else 1)
-if not isinstance(d, list):
-    sys.exit(0 if MARK.search(raw) else 1)
-said = []
-for x in d:
-    if not isinstance(x, dict):
-        continue
-    if x.get("type") == "result":
-        said.append(str(x.get("result") or ""))
-    elif x.get("type") == "assistant":
-        for c in (x.get("message") or {}).get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "text":
-                said.append(str(c.get("text") or ""))
-sys.exit(0 if any(MARK.search(t) for t in said) else 1)
-PY
 }
 
 # The honesty rule is that the monitor hears from us on EVERY path, not just
@@ -1377,29 +1150,15 @@ on_exit() {
 trap on_exit EXIT
 
 # --------------------------------------------------------------------------
-# 0. The author's credentials — before any work, so a missing key is a loud
-#    failure at 04:45 and not four "session failed" lines
+# 0. The author's tools — before any work, so a missing one is a loud
+#    failure at the start and not four "session failed" lines
 # --------------------------------------------------------------------------
-# The hosted key is fetched only if a session will still use Model Studio.
-HOSTED_NEEDED=0
-[ "$AUTHOR" = qwen ] && [ "$NIGHT_SHADOW" != 1 ] \
-  && { [ "$AUTHOR_PUBLIC" != local ] || [ "$AUTHOR_PRIVATE" != night ]; } && HOSTED_NEEDED=1
-if [ "$HOSTED_NEEDED" = 1 ]; then
-  command -v qwen >/dev/null || { log "qwen (Qwen Code) is not installed"; exit 1; }
-fi
-if [ "$AUTHOR_PUBLIC" = local ] && [ "$NIGHT_SHADOW" != 1 ]; then
-  command -v opencode >/dev/null || { log "opencode is not installed (DIAGRAM_AUTHOR_PUBLIC=local)"; exit 1; }
-fi
-if [ "$HOSTED_NEEDED" = 1 ]; then
-  [ -n "$QWEN_API_KEY" ] || QWEN_API_KEY=$(ssh -o BatchMode=yes coquille 'kp-get "Alibaba Cloud API Key"' 2>/dev/null || true)
-  [ -n "$QWEN_API_KEY" ] || { log "no Model Studio API key (KeePass « Alibaba Cloud API Key »)"; exit 1; }
+if [ "$AUTHOR" = local ]; then
+  command -v opencode >/dev/null || { log "opencode is not installed (DIAGRAM_AUTHOR=local)"; exit 1; }
+  [ -x "$NIGHT_DIR/session.sh" ] || { log "no local harness at $NIGHT_DIR"; exit 1; }
 fi
 # what the commits say about who wrote them — the truth, per backend
 QWEN4_TRAILER="Qwen4-35B-A3B on bob (local) via OpenCode <noreply@alibabacloud.com>"
-if [ "$AUTHOR_PRIVATE" = night ]; then
-  command -v opencode >/dev/null || { log "opencode is not installed (DIAGRAM_AUTHOR_PRIVATE=night)"; exit 1; }
-  [ -x "$NIGHT_DIR/session.sh" ] || { log "no local harness at $NIGHT_DIR"; exit 1; }
-fi
 # THE LEASE ON BOB (2026-12-09). The model bench stops bob's Ollama to measure;
 # a night started by hand in the evening ran into it (2026-12-07: the bench was
 # disabled by hand for that night). Wait until Ollama answers, then hold the
@@ -1407,7 +1166,7 @@ fi
 # later. It expires on its own, so a killed night never blocks the bench for
 # longer than NIGHT_LEASE_MIN. Failing to take it only costs that protection.
 LEASE_BOB_CMD="${LEASE_BOB_CMD:-$NIGHT_DIR/bob-lease.sh}"
-if { [ "$AUTHOR_PRIVATE" = night ] || [ "$AUTHOR_PUBLIC" = local ]; } && [ -x "$LEASE_BOB_CMD" ]; then
+if [ "$AUTHOR" = local ] && [ -x "$LEASE_BOB_CMD" ]; then
   "$LEASE_BOB_CMD" wait "${NIGHT_BOB_WAIT_MIN:-60}" "$LOCAL_BASE" \
     || log "bob's Ollama did not answer for ${NIGHT_BOB_WAIT_MIN:-60} min — the local sessions will say so"
   # only the letters this run does
@@ -1422,15 +1181,9 @@ if { [ "$AUTHOR_PRIVATE" = night ] || [ "$AUTHOR_PUBLIC" = local ]; } && [ -x "$
     log "could not take the lease on bob — the bench could stop Ollama under this run"
   fi
 fi
-if [ "$AUTHOR" = qwen ] && [ "$AUTHOR_PUBLIC" = local ]; then
-  # B/D's commit. A and C write their own when local; hosted, they use this too.
-  TRAILER="Co-Authored-By: Qwen4-35B-A3B on bob (local) via OpenCode <noreply@alibabacloud.com>"
-  [ "$AUTHOR_PRIVATE" != night ] && TRAILER="Co-Authored-By: $QWEN_MODEL_PRIVATE via Qwen Code <noreply@alibabacloud.com>
-$TRAILER"
-elif [ "$AUTHOR" = qwen ]; then
-  TRAILER="Co-Authored-By: $QWEN_MODEL_PRIVATE via Qwen Code <noreply@alibabacloud.com>"
-  [ "$QWEN_MODEL_PUBLIC" != "$QWEN_MODEL_PRIVATE" ] && TRAILER="$TRAILER
-Co-Authored-By: $QWEN_MODEL_PUBLIC via Qwen Code <noreply@alibabacloud.com>"
+if [ "$AUTHOR" = local ]; then
+  # B/D's commit; A and C write their own
+  TRAILER="Co-Authored-By: $QWEN4_TRAILER"
 else
   TRAILER="Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
@@ -1467,7 +1220,7 @@ prev=$(cat "$STATE" 2>/dev/null || true)
 # Locally, A and C run every night: their rotation needs no new input, and
 # costs nothing but bob's time. The drawings still wait for a change.
 if [ "${heads%$'\n'}" = "$prev" ] \
-   && { [ "$AUTHOR_PRIVATE" != night ] || ! { wants A || wants C; }; }; then
+   && { [ "$AUTHOR" != local ] || ! { wants A || wants C; }; }; then
   log "no input changed since last run — skipping"
   all_letters up "no change"
   exit 0
@@ -1562,7 +1315,7 @@ PY
   # `|| drc=$?` and not a bare call: `set -e` is on, and rc 3 is a verdict
   # ("nothing to do"), not a failure.
   extra=$(private_delta "$label" "$file") || drc=$?
-  if [ "$drc" = 3 ] && [ "$AUTHOR_PRIVATE" = night ]; then
+  if [ "$drc" = 3 ] && [ "$AUTHOR" = local ]; then
     # Locally, a quiet night is not wasted: no delta, so the session runs its
     # ROTATION alone (scripts/night/selection.py), and bob is free at 04:45.
     drc=0; extra=""
@@ -1600,7 +1353,7 @@ PY
   # all -- the doubling changed nothing and logged "catching up 2d -- ceiling
   # raised to 320 turns" on ordinary nights, a sentence that sends the reader
   # looking for a problem that is not there.
-  if [ "$kind" = full ] && [ "$AUTHOR_PRIVATE" != night ]; then
+  if [ "$kind" = full ] && [ "$AUTHOR" != local ]; then
     local full_at
     full_at=$(awk '$1=="full"{print $2}' <<<"$(session_base "$label")")
     if [ -n "$full_at" ]; then
@@ -1650,8 +1403,8 @@ PY
   # to ~/git/ludorl82 on its own would edit a person's working tree unseen.
   shared_before=$(git -C "$GIT_BASE/labo" status --porcelain)
 
-  local task retried="" night_out="" night_turn=0
-  if [ "$AUTHOR_PRIVATE" = night ]; then
+  local task night_out="" night_turn=0
+  if [ "$AUTHOR" = local ]; then
     local mots; mots=$(mktemp)
     # The delta is computed on EVERY night, full or not: until 2026-12-10 it
     # was only on `delta` nights, and since the document changes almost daily
@@ -1671,31 +1424,11 @@ PY
   task="$(cat "$GIT_BASE/nixos-iac/scripts/prompts/$prompt")$extra"
   run_author "$label" "$view" "$task" "$turns" "$wall" \
       "git log" "git diff" "git show" "git status" || rc=$?
-  # ONE MORE TRY AFTER A CONTENT-FILTER REFUSAL (2026-09-17).
-  #
-  # C was refused three times in two days (exit 60), and none of the refused
-  # requests was refused again when replayed — 17 replays, same model, same
-  # envelope. Whatever the filter reacts to, it is not a fixed word in a fixed
-  # file, so a second session has a real chance where a second night would
-  # just lose a day. Safe because a refusal banks nothing: the base did not
-  # move, so the retry reviews exactly the same window. Its partial edit is
-  # saved as a patch, then the worktree is reset so the retry starts from the
-  # document as it is on the remote, not from half of an abandoned edit.
-  # Once only: two refusals in a row fail the session as before.
-  if [ "$rc" = 60 ]; then
-    rescue_worktree "$wt" "refused-$label" "$file"
-    git -C "$wt" reset -q --hard
-    git -C "$wt" clean -fdq
-    log "$label: refused by the API — one more try from a clean worktree"
-    rc=0; retried=", after one API refusal"
-    run_author "$label" "$view" "$task" "$turns" "$wall" \
-        "git log" "git diff" "git show" "git status" || rc=$?
-  fi
   fi
   # LOCAL: a full pass is banked only when the rotation went all the way round
   # (a night judges ~a fifth of the document); until then the night is a delta,
   # and the full-pass clock keeps asking for the rest.
-  if [ "$AUTHOR_PRIVATE" = night ] && [ "$kind" = full ] && [ "$night_turn" != 1 ]; then kind=delta; fi
+  if [ "$AUTHOR" = local ] && [ "$kind" = full ] && [ "$night_turn" != 1 ]; then kind=delta; fi
   if [ "$rc" != 0 ]; then
     # A failed session's partial edit is not thrown away with the view: it is
     # saved as a patch first, the same way a refused drawing is.
@@ -1721,11 +1454,11 @@ PY
     # good — the next run would call them "already reviewed" without anyone
     # having reviewed them.
     remember_pass "$label" "$file" "$kind"
-    summary+=("$label: already matched the repos ($kind$retried)")
+    summary+=("$label: already matched the repos ($kind)")
     return 0
   fi
   local allowed="$file"
-  [ "$AUTHOR_PRIVATE" = night ] && allowed="$file
+  [ "$AUTHOR" = local ] && allowed="$file
 $NIGHT_UNCERTAIN_FILE"
   if grep -vxF -f <(printf '%s\n' "$allowed") <<<"$delta" | grep -q .; then
     log "$label touched unexpected files: $delta — NOT committing"
@@ -1742,7 +1475,7 @@ $NIGHT_UNCERTAIN_FILE"
 Automated (docs-and-drawings, drift checks green tonight).
 
 $TRAILER"
-  if [ "$AUTHOR_PRIVATE" = night ]; then
+  if [ "$AUTHOR" = local ]; then
     msg="$file: nightly reconcile (local qwen4)
 
 Automated (docs-and-drawings, guided local session, scripts/night/).
@@ -1770,7 +1503,7 @@ Co-Authored-By: $QWEN4_TRAILER"
   local sha; sha=$(git -C "$wt" rev-parse --short HEAD)
   drop_view "$view"
   remember_pass "$label" "$file" "$kind"
-  summary+=("$label: $file reconciled ($sha, $kind$retried)${night_out:+ — ${night_out#night: }}")
+  summary+=("$label: $file reconciled ($sha, $kind)${night_out:+ — ${night_out#night: }}")
 }
 
 # --------------------------------------------------------------------------
@@ -2354,7 +2087,7 @@ $TRAILER"
 
 if ! { wants A || wants C; }; then
   :   # neither private session is this run's
-elif [ "$priv_changed" = 1 ] || [ "$AUTHOR_PRIVATE" = night ]; then
+elif [ "$priv_changed" = 1 ] || [ "$AUTHOR" = local ]; then
   # 160, raised from 80 on 2026-08-09. A is the only session that has ever hit
   # its ceiling, and it did so on BOTH of its last two real attempts (08-08
   # 08:15 and 08-09 16:58, `Reached max turns (80)`) -- each time after making
@@ -2365,7 +2098,7 @@ elif [ "$priv_changed" = 1 ] || [ "$AUTHOR_PRIVATE" = night ]; then
   # the generated tables first, so A reads tonight's facts (no model; cheap)
   # (the tables are current-state.md's, so they belong to A)
   if wants A && [ -f "$NIGHT_DIR/placement.py" ]; then run_step placement run_placement; fi
-  if wants A && [ "$AUTHOR_PRIVATE" = night ] && [ -f "$NIGHT_DIR/tables.py" ]; then run_step tables run_tables; fi
+  if wants A && [ "$AUTHOR" = local ] && [ -f "$NIGHT_DIR/tables.py" ]; then run_step tables run_tables; fi
   if wants A && [ "$NIGHT_SHADOW" != 1 ] && [ -f "$NIGHT_DIR/hardware.py" ]; then
     # NIGHT_RESUME=0 on purpose: the step is read-only, model-free and cheap, and
     # its Kuma monitor (Kuma 100, a 26 h window) only hears the night through it.
@@ -2469,7 +2202,7 @@ fi
 # recall.sh plants known errors in a throwaway copy of current-state.md and
 # has them judged by the same session (nothing pushed, nothing written outside
 # the state dir). One line in the summary; a failure here never fails the night.
-if wants A && [ "$AUTHOR_PRIVATE" = night ] && [ "$NIGHT_SHADOW" != 1 ] \
+if wants A && [ "$AUTHOR" = local ] && [ "$NIGHT_SHADOW" != 1 ] \
    && [ "$(date +%u)" = "${NIGHT_RECALL_DAY:-7}" ] && [ -x "$NIGHT_DIR/recall.sh" ]; then
   mkdir -p "$STATE_DIR/logs"
   recall=$("$NIGHT_DIR/recall.sh" "$STATE_DIR/night" 2>>"$STATE_DIR/logs/recall.err" | tail -1) || true
@@ -2479,14 +2212,6 @@ fi
 # --------------------------------------------------------------------------
 # 4. Bookkeeping + honesty
 # --------------------------------------------------------------------------
-if [ "$AUTHOR" = qwen ] && [ "$NIGHT_SHADOW" != 1 ]; then
-  if [ "$HOSTED_NEEDED" = 1 ]; then
-    models="$QWEN_MODEL_PRIVATE"; [ "$QWEN_MODEL_PUBLIC" != "$QWEN_MODEL_PRIVATE" ] && models+="/$QWEN_MODEL_PUBLIC"
-    summary+=("cost: $QWEN_COST_USD USD on $models")
-  else
-    summary+=("hosted: none (every session local, on bob)")
-  fi
-fi
 msg=$(printf '%s; ' "${summary[@]}")
 log "$msg"
 reported=1
