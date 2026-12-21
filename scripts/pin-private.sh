@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Keeps nixos-iac-private pinned to this repository.
+#
+# The fleet's configuration is public (this repository); the values that are
+# not (private/) live in nixos-iac-private, a flake that takes this one as its
+# `public` input and calls lib.mkFleet with them. comin follows the PRIVATE
+# repository on every host, so a merge here deploys nothing until the private
+# flake.lock names the new commit. This script writes that commit, and nothing
+# else: one `pin:` commit per public commit it catches up to.
+#
+# Two branches, mirrored:
+#
+#   master   private master's lock follows public master. Forward only: a
+#            public master that is not a descendant of the pinned commit is
+#            refused (BROKEN), the same rule comin applies to a main branch.
+#   canary   while public `canary` is strictly ahead of public master (the
+#            weekly flake.lock bump, scripts/update-flake-lock.sh), private
+#            `canary` is private master plus one commit pinning it, which is
+#            the shape comin wants of a testing branch. Otherwise private
+#            `canary` is reset to private master and the canaries switch back.
+#
+# Every host still stamps the PUBLIC revision (system.configurationRevision),
+# so scripts/flake-canary.sh and the drift check keep comparing against this
+# repository's branches, unchanged.
+#
+# The lock itself is written by nix, which the console does not have: on the
+# bastion over ssh, with only flake.nix and flake.lock copied there.
+#
+# Exit codes: 0 = in step (pinned, or nothing to do), 1 = broken.
+set -euo pipefail
+
+PUBLIC_REMOTE="${PIN_PUBLIC_REMOTE:-https://github.com/ludorl82/nixos-iac.git}"
+PUBLIC_FLAKE="${PIN_PUBLIC_FLAKE:-github:ludorl82/nixos-iac}"
+PRIVATE_REMOTE="${PIN_PRIVATE_REMOTE:-git@github.com:ludorl82/nixos-iac-private.git}"
+WORK="${PIN_WORK:-$HOME/.iac-updates/nixos-iac-private}"     # dedicated clone
+MIRROR="${PIN_MIRROR:-$HOME/.iac-updates/nixos-iac-public.git}"
+NIX_HOST="${PIN_NIX_HOST:-worker2.tptpt.in}"
+INPUT=public
+
+log() { echo "pin-private: $*"; }
+broken() { echo "BROKEN: $*"; exit 1; }
+
+# lock_to <rev>: rewrite ./flake.lock so the public input is at <rev>.
+lock_to() {
+  if [ -n "${PIN_LOCK_CMD:-}" ]; then "$PIN_LOCK_CMD" "$1"; return; fi
+  local tmp="/tmp/pin-private.$$"
+  # ssh + cat, not scp: scp to the fleet has failed without a word before.
+  ssh -4 "$NIX_HOST" "mkdir -p $tmp && cat > $tmp/flake.nix" < flake.nix
+  ssh -4 "$NIX_HOST" "cat > $tmp/flake.lock" < flake.lock
+  ssh -4 -n "$NIX_HOST" "cd $tmp && nix --extra-experimental-features 'nix-command flakes' \
+    flake lock --override-input $INPUT $PUBLIC_FLAKE/$1" >&2
+  ssh -4 -n "$NIX_HOST" "cat $tmp/flake.lock; rm -rf $tmp" > flake.lock.new
+  [ -s flake.lock.new ] || { rm -f flake.lock.new; return 1; }
+  mv flake.lock.new flake.lock
+}
+
+# pinned [<git rev>]: the public commit a flake.lock names (the worktree's, or
+# the one of a commit).
+pinned() {
+  { if [ $# -eq 1 ]; then git show "$1:flake.lock"; else cat flake.lock; fi; } | python3 -c '
+import json, sys
+print(json.load(sys.stdin)["nodes"][sys.argv[1]]["locked"]["rev"])' "$INPUT"
+}
+
+commit_pin() { # commit_pin <branch word> <rev>
+  git add flake.lock
+  git commit -q -m "pin: nixos-iac $1 at ${2:0:8}" -m "Public-Pin: $2"
+}
+
+# --- what the public repository says -----------------------------------------
+[ -d "$MIRROR" ] || git clone -q --bare "$PUBLIC_REMOTE" "$MIRROR" || broken "clone of the public repository"
+git -C "$MIRROR" fetch -q --prune "$PUBLIC_REMOTE" '+refs/heads/*:refs/heads/*' || broken "fetch of the public repository"
+pub_master=$(git -C "$MIRROR" rev-parse -q --verify refs/heads/master) || broken "public master not found"
+pub_canary=$(git -C "$MIRROR" rev-parse -q --verify refs/heads/canary || true)
+
+# --- private master ------------------------------------------------------------
+[ -d "$WORK/.git" ] || git clone -q "$PRIVATE_REMOTE" "$WORK" || broken "clone of the private repository"
+cd "$WORK"
+git fetch -q origin --prune || broken "fetch of the private repository"
+git checkout -q -B master origin/master
+git reset -q --hard origin/master
+git clean -qfd
+
+cur=$(pinned) || broken "private flake.lock names no '$INPUT' input"
+if [ "$cur" = "$pub_master" ]; then
+  log "master already at ${cur:0:8}"
+else
+  git -C "$MIRROR" merge-base --is-ancestor "$cur" "$pub_master" 2>/dev/null \
+    || broken "public master ${pub_master:0:8} does not descend from the pinned ${cur:0:8}; not pinning"
+  lock_to "$pub_master" || broken "nix could not lock ${pub_master:0:8}"
+  [ "$(pinned)" = "$pub_master" ] || broken "the lock nix wrote does not name ${pub_master:0:8}"
+  commit_pin master "$pub_master"
+  git push -q origin master || broken "push of private master"
+  log "master pinned ${cur:0:8} -> ${pub_master:0:8}"
+fi
+priv_master=$(git rev-parse HEAD)
+
+# --- private canary --------------------------------------------------------------
+priv_canary=$(git rev-parse -q --verify origin/canary || true)
+# none = no canary in flight (no branch, at master, or already merged into it);
+# ahead = strictly ahead of master; diverged = master moved under it.
+state=none
+if [ -n "$pub_canary" ] && [ "$pub_canary" != "$pub_master" ] \
+   && ! git -C "$MIRROR" merge-base --is-ancestor "$pub_canary" "$pub_master"; then
+  if git -C "$MIRROR" merge-base --is-ancestor "$pub_master" "$pub_canary"; then state=ahead; else state=diverged; fi
+fi
+if [ "$state" = ahead ]; then
+  if [ -n "$priv_canary" ] && [ "$(git rev-parse "$priv_canary^" 2>/dev/null)" = "$priv_master" ] \
+     && [ "$(pinned "$priv_canary")" = "$pub_canary" ]; then
+    log "canary already at ${pub_canary:0:8}"
+  else
+    git checkout -q -B canary master
+    lock_to "$pub_canary" || broken "nix could not lock canary ${pub_canary:0:8}"
+    [ "$(pinned)" = "$pub_canary" ] || broken "the lock nix wrote does not name canary ${pub_canary:0:8}"
+    commit_pin canary "$pub_canary"
+    git push -q -f origin canary || broken "push of private canary"
+    git checkout -q master
+    log "canary pinned at ${pub_canary:0:8}"
+  fi
+elif [ "$state" = diverged ]; then
+  # Public master moved under the canary: flake-canary.sh rebases it at its
+  # next run. Leave the private branch as it is until then.
+  log "public canary ${pub_canary:0:8} is not on top of master; waiting for its rebase"
+elif [ "$priv_canary" != "$priv_master" ]; then   # also when the branch is missing
+  git push -q -f origin "master:canary" || broken "reset of private canary"
+  log "no canary in flight; private canary reset to master"
+else
+  log "no canary in flight"
+fi
