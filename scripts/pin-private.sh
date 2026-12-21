@@ -26,6 +26,9 @@
 # The lock itself is written by nix, which the console does not have: on the
 # bastion over ssh, with only flake.nix and flake.lock copied there.
 #
+# It also runs pin-file-private.sh, the same job for aws-iac-private and
+# cloudflare-iac-private.
+#
 # Exit codes: 0 = in step (pinned, or nothing to do), 1 = broken.
 set -euo pipefail
 
@@ -45,6 +48,12 @@ broken() { echo "BROKEN: $*"; exit 1; }
 mkdir -p "$(dirname "$WORK")"
 exec 8> "$WORK.lock"
 flock -n 8 || { log "another run holds the clone; nothing to do"; exit 0; }
+
+# The two OpenTofu repositories have the same split and a simpler pin (a file,
+# no nix): done first and on its own, so that neither side holds the other up.
+# Its verdict joins this script's at the end.
+file_rc=0
+"$(cd "$(dirname "$0")" && pwd)/pin-file-private.sh" || file_rc=1
 
 # 288 runs a day through job-runner.sh, three small files each: keep a week.
 find "${PIN_JOB_DIR:-$HOME/.local/state/jobs/pin-private}" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
@@ -136,3 +145,4 @@ elif [ "$priv_canary" != "$priv_master" ]; then   # also when the branch is miss
 else
   log "no canary in flight"
 fi
+exit $file_rc
