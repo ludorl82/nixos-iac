@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Emit topology.json for the public snapshot (hardware layer).
+"""Emit topology.json (hardware layer) for labodeludo.dev's architecture page.
 
-Runs against the ALREADY-SANITIZED tree (sanitize-public.sh calls this after
-every substitution, before the verification gate), so everything it can
-possibly read is already fictional — and the gate re-scans its output like
-any other file in the snapshot.
+Runs on the repository itself: `python3 scripts/emit-topology.py .` rewrites
+topology.json, and scripts/tests/topology-current-test.sh fails in CI when
+the committed file no longer matches the tree. (Until 2026-12-21 this ran on
+the sanitized copy at each nightly publication; the repository is public now
+and holds no private value.)
 
 Extraction is structural parsing, not Nix evaluation: the fields the
 architecture view needs (host list, arch, k3s role, networks, modules) are
