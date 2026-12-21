@@ -90,32 +90,32 @@ has "nothing changed: everything is \"inchangé\"" "$out" "pfsense-iac: inchang�
 [ "$rc" = 0 ] && ok "...and the night is green" || bad "...and the night is green (rc=$rc)"
 
 commit pfsense-iac "an innocent line"
-commit cloudflare-iac "password SECRET-TEST"
+commit ha-iac "password SECRET-TEST"
 out=$(run); rc=$?
 has "an innocent change is reviewed" "$out" "pfsense-iac: relu, 1 ligne(s)"
 has "...and published" "$(published pfsense-iac)" "an innocent line"
 [ -s "$ROOT/state/publies/$(date +%F)-pfsense-iac.diff" ] && ok "...and its diff is kept for the audit" || bad "...and its diff is kept for the audit"
-has "a flagged passage: the repo is REFUSED" "$out" "cloudflare-iac: REFUSÉ par qwen4"
-grep -q SECRET-TEST <<<"$(published cloudflare-iac)" && bad "...and NOT published" || ok "...and NOT published"
-[ -s "$ROOT/state/refus/$(date +%F)-cloudflare-iac.json" ] && ok "...the refusal is kept (verdict + diff)" || bad "...the refusal is kept"
+has "a flagged passage: the repo is REFUSED" "$out" "ha-iac: REFUSÉ par qwen4"
+grep -q SECRET-TEST <<<"$(published ha-iac)" && bad "...and NOT published" || ok "...and NOT published"
+[ -s "$ROOT/state/refus/$(date +%F)-ha-iac.json" ] && ok "...the refusal is kept (verdict + diff)" || bad "...the refusal is kept"
 [ "$rc" = 1 ] && ok "...and the night is red" || bad "...and the night is red (rc=$rc)"
 
-key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["passages"][0]["cle"])' "$ROOT/state/refus/$(date +%F)-cloudflare-iac.json")
+key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["passages"][0]["cle"])' "$ROOT/state/refus/$(date +%F)-ha-iac.json")
 echo "[\"$key\"]" > "$ROOT/state/acceptes.json"
 out=$(run); rc=$?
-has "accepted by Opus: published the next night" "$(published cloudflare-iac)" "SECRET-TEST"
+has "accepted by Opus: published the next night" "$(published ha-iac)" "SECRET-TEST"
 has "...and pfsense-iac, already published, is unchanged" "$out" "pfsense-iac: inchangé"
 
-commit aws-iac "one more line"
+commit pfsense-iac "one more line"
 echo panne > "$ROOT/mode"
 out=$(run); rc=$?
-has "qwen4 down: REFUSED" "$out" "aws-iac: REFUSÉ par qwen4 (qwen4 n'a pas rendu de verdict valide"
-grep -q "one more line" <<<"$(published aws-iac)" && bad "...and nothing published" || ok "...and nothing published"
+has "qwen4 down: REFUSED" "$out" "pfsense-iac: REFUSÉ par qwen4 (qwen4 n'a pas rendu de verdict valide"
+grep -q "one more line" <<<"$(published pfsense-iac)" && bad "...and nothing published" || ok "...and nothing published"
 echo normal > "$ROOT/mode"
 
 out=$(PUBLIC_COPIES_PUSH=0 run); rc=$?
-has "PUBLIC_COPIES_PUSH=0: approved, not pushed" "$out" "approved, not pushed: aws-iac"
-grep -q "one more line" <<<"$(published aws-iac)" && bad "...really nothing pushed" || ok "...really nothing pushed"
+has "PUBLIC_COPIES_PUSH=0: approved, not pushed" "$out" "approved, not pushed: pfsense-iac"
+grep -q "one more line" <<<"$(published pfsense-iac)" && bad "...really nothing pushed" || ok "...really nothing pushed"
 
 echo "== public-copies-qwen.py"
 printf 'diff -ruN pub/x-public/a.txt prep/x-public/a.txt\n--- pub/x-public/a.txt\t2026\n+++ prep/x-public/a.txt\t2026\n@@ -1 +0,0 @@\n-SECRET-TEST removed\n' > "$ROOT/removed.diff"
@@ -179,7 +179,11 @@ commit pfsense-iac "another line"; run >/dev/null
 printf '{"leaks": [{"repo": "pfsense-iac", "file": "README.md", "excerpt": "x", "reason": "personne : test"}], "false_positives": [], "summary": "leak"}\n' > "$ROOT/verdict"
 out=$(audit); rc=$?
 [ "$rc" = 1 ] && has "a leak: audit RED, with the place" "$out" "1 possible leak(s)" || bad "a leak: audit RED (rc=$rc)"
-commit ha-iac "and another one"; run >/dev/null
+# The audit knows what it has read by file name, one per repository and per
+# day. With two repositories left, both names of the day are already read:
+# forget them, as a later day would.
+: > "$ROOT/state/audites"
+commit pfsense-iac "and another one"; run >/dev/null
 echo "I have no JSON" > "$ROOT/verdict"
 out=$(audit); rc=$?
 [ "$rc" = 1 ] && has "unreadable verdict: RED, never \"nothing\"" "$out" "illisible" || bad "unreadable verdict: RED (rc=$rc)"

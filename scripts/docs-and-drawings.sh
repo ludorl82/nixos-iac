@@ -194,6 +194,9 @@ PRIVATE_REPOS=(nixos-iac k3s-iac aws-iac cloudflare-iac)
 [ -d "$GIT_BASE/k3s-iac-private/.git" ] && PRIVATE_REPOS+=(k3s-iac-private)
 # nixos-iac followed on 2026-12-21.
 [ -d "$GIT_BASE/nixos-iac-private/.git" ] && PRIVATE_REPOS+=(nixos-iac-private)
+# aws-iac and cloudflare-iac the same day.
+[ -d "$GIT_BASE/aws-iac-private/.git" ] && PRIVATE_REPOS+=(aws-iac-private)
+[ -d "$GIT_BASE/cloudflare-iac-private/.git" ] && PRIVATE_REPOS+=(cloudflare-iac-private)
 PUBLIC_REPOS=(nixos-iac-public k3s-iac-public aws-iac-public cloudflare-iac-public)
 # The state and cache keep the script's old name (nightly-diagram-sync.sh until
 # 2026-12-12): moving them would risk B's record and the night's resume for

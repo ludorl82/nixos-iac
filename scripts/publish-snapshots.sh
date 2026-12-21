@@ -43,7 +43,10 @@ PUSH_BASE="${PUBLISH_PUSH_BASE:-git@github.com:ludorl82}"
 # its private values in k3s-iac-private. There is nothing left to sanitize.
 # nixos-iac left on 2026-12-21, the same way (private values in
 # nixos-iac-private).
-REPOS=(aws-iac cloudflare-iac pfsense-iac ha-iac)
+# aws-iac and cloudflare-iac left on 2026-12-21 too (aws-iac-private,
+# cloudflare-iac-private). Two remain, and they stay: a router's and a home's
+# configuration are published as sanitized copies only.
+REPOS=(pfsense-iac ha-iac)
 RESCUE_DIR="$HOME/.local/state/publish-snapshots/rescue"
 DRY_RUN=0
 ALLOW_LOCAL=0
