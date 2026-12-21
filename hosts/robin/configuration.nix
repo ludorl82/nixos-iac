@@ -1,5 +1,6 @@
 ## robin: Bob's phone line — Asterisk alone in a small NixOS VM, 2 vCPU /
-## 2 GiB / 10 GiB (1 GiB until 2026-10-29: comin's flake evaluation was
+## 2 GiB / 20 GiB (10 GiB until 2026-12-03, when the store filled it and comin
+## could not build; 1 GiB of RAM until 2026-10-29: comin's flake evaluation was
 ## OOM-killed and the VM thrashed, Asterisk with it; a live change is
 ## `virsh setmaxmem/setmem/setvcpus --config` on the host that defines it,
 ## then a restart — this file does not reach a running domain), single-homed on VLAN10 (172.16.10.137). Created on
