@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for tape() in labo-taches-relais.py — how the relay types a message
+# Tests for tape() and the archived-session closure in labo-taches-relais.py — how the relay types a message
 # into a Claude Code window. A fake tmux stands in for the window: it draws the
 # input box the way Claude Code does (filet, « ❯ », wrapped rows, filet, dim
 # suggestion when empty), folds a bracketed paste over 800 characters into
@@ -12,6 +12,7 @@
 # refused and left untouched; a failed send is wiped (no draft left behind);
 # Enter is never sent on an empty box. And resume() with the real jq filter:
 # the history exported with the preview keeps only the main-thread texts.
+# And ferme_archivee(): closes only when every signal agrees.
 set -uo pipefail
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exec python3 - "$SCRIPTS/labo-taches-relais.py" <<'PY'
@@ -129,6 +130,73 @@ verifie("ECHANGES_TOURS borne les tours", [m["de"] for m in R.resume(R.lit_trans
 R.ECHANGES_TOURS, R.ECHANGES_TOTAL = 10, 900
 verifie("ECHANGES_TOTAL borne la taille", sum(len(m["texte"]) for m in R.resume(R.lit_transcript(sid))[1]) <= 900)
 verifie("session inconnue : rien", R.resume(R.lit_transcript("1" * 8 + "-0000-0000-0000-" + "1" * 12)) == ("", []))
+# Closing an archived session: real jq on fake transcripts and fake
+# ~/.claude/sessions/<pid>.json; the window is simulated, nothing is killed.
+import datetime as dt
+sid = "a" * 8 + "-0000-0000-0000-" + "a" * 12
+tid = "t20261221-000000-arch"
+avis = R.ARCHIVE_NOTICE + " (code 4090)"
+def quand(s): return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=s)).isoformat().replace("+00:00", "Z")
+def systeme(texte=avis, age=600, sub="informational"):
+    return ent(type="system", subtype=sub, content=texte, timestamp=quand(age))
+os.makedirs(f"{d}/.claude/sessions")
+
+def archive(apres=(), dernier=None, texte="", statut="idle", pont=None, demarre=3600, psid=sid,
+            ecran=None, fenetre="ma-tache", numero=3, nb=3, cle=tid, id_fenetre=sid):
+    lignes = [dernier or systeme(), *apres, ent(type="bridge-session", bridgeSessionId="cse_x")]
+    open(f"{d}/.claude/projects/autre/{sid}.jsonl", "w").write("\n".join(lignes) + "\n")
+    json.dump({"sessionId": psid, "status": statut, "bridgeSessionId": pont,
+               "startedAt": int((dt.datetime.now().timestamp() - demarre) * 1000)},
+              open(f"{d}/.claude/sessions/4242.json", "w"))
+    f = Fenetre(texte=texte)
+    tues, ecrits = [], []
+    def tm(*a, verifie=True):
+        if a[0] == "kill-window":
+            tues.append(a[-1])
+        if a[0] == "display-message":
+            out = "4242" if a[-1] == "#{pane_pid}" else id_fenetre
+        elif a[0] == "capture-pane" and ecran:
+            out = "\n".join(ecran)
+        else:
+            return f.tm(*a)
+        return type("R", (), {"stdout": out, "returncode": 0, "stderr": ""})()
+    donnees = {cle: json.dumps({"etat": "lancee", "session": sid, "fenetre": fenetre, "apercu": {}})}
+    def ecrit(modifie):
+        modifie(donnees); ecrits.append(1); return donnees
+    R.tm, R.ecrit = tm, ecrit
+    ok = R.close_archived(cle, json.loads(donnees[cle]), f"claude:{numero}", nb)
+    assert ok == bool(tues) == bool(ecrits), "killed, written and returned must agree"
+    return ok, donnees
+
+ok, data = archive()
+t = json.loads(data[tid])
+verifie("archived: closed, task done, closure recorded", ok and t["etat"] == "terminee" and "apercu" not in t
+        and t["fermeture"]["etat"] == "fermee" and t["fermeture"]["cause"] == "archived" and "archivée" in t["resume"])
+ok, data = archive(cle=f"s-{sid}")
+verifie("archived manual session: closed and removed", ok and data == {})
+cite = f"« {avis} »"
+for nom, kw in (
+        ("notice quoted in a message", {"dernier": ent(type="user", message={"content": avis}, timestamp=quand(600))}),
+        ("notice quoted in a tool result", {"dernier": ent(type="user", message={"content": [{"type": "tool_result", "content": avis}]}, timestamp=quand(600))}),
+        ("another system message quoting it", {"dernier": systeme(cite)}),
+        ("another disconnect (OAuth token)", {"dernier": systeme("Remote Control disconnected — OAuth token unavailable")}),
+        ("reconnected afterwards", {"apres": [systeme("/remote-control is active", 500, "bridge_status")]}),
+        ("message afterwards", {"apres": [ent(type="user", message={"content": "encore moi"}, timestamp=quand(500))]}),
+        ("notice too recent", {"dernier": systeme(age=60)}),
+        ("process resumed after the notice", {"demarre": 30}),
+        ("/clear: another session in the process", {"psid": "b" * 36}),
+        ("process busy", {"statut": "busy"}),
+        ("Remote Control active", {"pont": "session_x"}),
+        ("draft in the box", {"texte": "à finir"}),
+        ("dialog on screen", {"ecran": ["─" * 80, " Do you want to proceed?", " ❯ 1. Yes", "   2. No", " Esc to cancel"]}),
+        ("working on screen", {"ecran": Fenetre().ecran() + ["  esc to interrupt"]}),
+        ("no box on screen", {"ecran": ["$ "]}),
+        ("fixed window by name", {"fenetre": "backlog"}),
+        ("fixed window by number", {"numero": 2}),
+        ("last window", {"nb": 1}),
+        ("different window id", {"id_fenetre": "c" * 36})):
+    verifie(f"kept open: {nom}", not archive(**kw)[0])
+
 print(f"{passe} ok, {rate} échec(s)")
 sys.exit(1 if rate else 0)
 PY
