@@ -55,7 +55,7 @@
 # behind the sentence; the live probe answered "denied" from all three hosts.
 # `revision`, `true` and the empty command all print the revision, and
 # scripts/tests/drift-ctl-test.sh runs the real dispatcher for each of them.
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   # No sudo, no setuid, nothing privileged: lspci reads the PCI bus as any
@@ -75,6 +75,16 @@ let
       # this is the check.
       revision|true)
         # Byte-identical to what this key did before the second verb existed.
+        exec nixos-version --configuration-revision
+        ;;
+      next)
+        # The revision this host will run after its next boot. Only a host
+        # whose comin operation is "boot" (the arcades) has one that differs:
+        # comin-next-revision, below, writes it. Anywhere else, and before
+        # the first build, it is the running revision.
+        if [ -s /run/drift/next-revision ]; then
+          exec cat /run/drift/next-revision
+        fi
         exec nixos-version --configuration-revision
         ;;
       gpus)
@@ -100,7 +110,7 @@ let
         }'
         ;;
       *)
-        echo "denied: drift-ctl knows 'revision' and 'gpus'" >&2
+        echo "denied: drift-ctl knows 'revision', 'next' and 'gpus'" >&2
         exit 1
         ;;
     esac
@@ -133,6 +143,37 @@ in
       Set on the opportunistic GPU node and the gaming guests — never on a
       machine whose silence should page someone.
     '';
+  };
+
+  # A HOST THAT DEPLOYS AT ITS NEXT BOOT IS NOT STALE.
+  #
+  # The arcades take comin's "boot" operation (modules/comin.nix): a merge is
+  # built and made the default for the next boot, and the running system
+  # stays as it is so a game is never switched under. `revision` therefore
+  # reads one merge behind from the first merge after a boot, and the check
+  # went red whenever an arcade was simply on (2026-12-21, the first day both
+  # were up through two merges). What matters on such a host is what it will
+  # boot: comin's profile is root-only, so a root unit copies that one
+  # revision where the driftcheck user can read it, each time the profile
+  # moves, and the `next` verb reports it.
+  config.systemd.services.comin-next-revision = lib.mkIf (config.labo.cominOperation == "boot") {
+    description = "Publish the revision comin staged for the next boot";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      mkdir -p /run/drift
+      p=$(readlink -f /nix/var/nix/profiles/system-profiles/comin 2>/dev/null || true)
+      if [ -n "$p" ] && [ -x "$p/sw/bin/nixos-version" ]; then
+        "$p/sw/bin/nixos-version" --configuration-revision > /run/drift/next-revision.tmp
+        mv /run/drift/next-revision.tmp /run/drift/next-revision
+      else
+        rm -f /run/drift/next-revision
+      fi
+    '';
+  };
+  config.systemd.paths.comin-next-revision = lib.mkIf (config.labo.cominOperation == "boot") {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/nix/var/nix/profiles/system-profiles";
   };
 
   config.users.groups.driftcheck = { };
