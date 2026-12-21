@@ -433,7 +433,24 @@ in
   #                  this model and is a net LOSS (draft 2: 59.8 tok/s, draft
   #                  3: 53, none: 66.7). Ollama's MTP 2 did help (~77 at
   #                  128k); retry when llama.cpp's improves.
-  #   -np 1          one slot with the whole context, as Ollama had one slot
+  #   -np 2          TWO slots of 192k each (Ludo, 2026-12-21): -c is split
+  #                  between the slots, so every caller's window is 196608
+  #                  (the console's OpenCode in console-container, and
+  #                  scripts/night/session.sh, night-queue.sh,
+  #                  docs-and-drawings.sh follow it). Measured
+  #                  on bob that day, same image and flags:
+  #                    one request alone           57 t/s decode
+  #                    two at once                 44.5 t/s each, 89 in all
+  #                    one 88k prompt alone        1,477 t/s read, 50 decode
+  #                    two 88k prompts at once     read one after the other
+  #                    two night sessions replayed (A of 2026-12-12, 93
+  #                    steps, ~41k context): 28 t/s each, 400 s for both
+  #                    against ~460 s one after the other (-13 %): at long
+  #                    context the two slots share the decode, little gain
+  #                  VRAM: within 60 MB of -np 1 (the cache is allocated up
+  #                  front), peak 10.5 / 11.2 / 7.3 / 11.1 GB. The night's
+  #                  largest request was ~42k tokens (2026-12-12). Until
+  #                  2026-12-21: -np 1, one slot of 384k
   #   sampling       = the Modelfile Ollama shipped for qwen4 (temp 1, top_p
   #                  0.95, top_k 20, min_p 0, presence 0); callers override
   #   --alias qwen4  the name every caller and the night's /v1/models probes
@@ -487,7 +504,7 @@ in
   };
 
   systemd.services.llama-qwen4 = {
-    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 384k, on :11434 (OpenAI API)";
+    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 2 x 192k, on :11434 (OpenAI API)";
     wantedBy = [ "multi-user.target" ];
     # The CDI generator `udevadm settle`s on the nvidia devices: without it,
     # a boot race can leave the server without its GPUs (the trap Ollama hit
@@ -513,7 +530,7 @@ in
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         -ngl 999 -ts 0.85,1,0.6,1.15 -fa on --jinja \
-        -c 393216 -np 1 -ctk q8_0 -ctv q8_0 \
+        -c 393216 -np 2 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
         --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \

@@ -8,7 +8,7 @@
 #
 # THE MODEL (2026-12-11, Ludo: « remplacer Opus avec qwen4 et la nouvelle consigne »).
 # Until 2026-12-11: Claude Opus through `claude -p`. Since then: qwen4 on bob, WITH
-# reasoning (llama-server's default; the night turns it off), 384k context, through
+# reasoning (llama-server's default; the night turns it off), 192k context (one of the server's two slots), through
 # OpenCode. Bench on Opus's 4 runs of December 9–11 (31 entries): with Opus's
 # prompt, 1 real error out of 3; with the current prompt ("first try to prove the
 # document wrong", lists, dates, rare traps), 3 out of 3, no false fix, 26 decisions
@@ -20,7 +20,8 @@
 # git nor network: this script clones, checks that only the allowed files moved,
 # commits and pushes straight to labo master.
 #
-# BOB IS SHARED. llama-server serves one request at a time (-np 1): the script waits
+# BOB IS SHARED. llama-server serves two requests at a time (-np 2, since 2026-12-21),
+# each slower than alone; the lease still keeps the night's sessions apart: the script waits
 # for the night to release its lease on bob (bob-lease.sh), at most NIGHT_QUEUE_WAIT
 # min, then takes the lease for the length of the session (the model bench does not
 # stop qwen4 under a lease).
@@ -135,7 +136,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
      "options": {"baseURL": url, "apiKey": "local"},
      # reasoning: llama-server's default (no reasoningEffort "none" here)
      "models": {"qwen4": {"name": "qwen4", "temperature": True, "reasoning": True, "tool_call": True,
-                          "limit": {"context": 393216, "output": 32768}}}}},
+                          "limit": {"context": 196608, "output": 32768}}}}},
   "model": "bob/qwen4", "tools": {t: False for t in off}, "default_agent": "queue",
   "agent": {"queue": {"mode": "primary", "description": "the night queue", "steps": steps, "prompt": prompt,
             "permission": {"*": "deny", "doom_loop": "deny", "read": "allow", "grep": "allow",
