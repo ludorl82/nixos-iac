@@ -36,6 +36,7 @@ jobs:
           - public-copies-test.sh
           - fleet-seed-gate-test.sh
           - pin-private-test.sh
+          - topology-current-test.sh
     steps:
       - uses: actions/checkout@v4
       - name: git identity for fixtures
