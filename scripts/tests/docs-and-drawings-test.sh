@@ -15,11 +15,12 @@
 #   ./docs-and-drawings-test.sh race       # one scenario
 set -uo pipefail
 
-# The scenarios were written for the hosted sessions; since the local author
-# became the default for A and C (2026-12-07), every run asks for the hosted
+# The scenarios play their sessions through the stub `claude` below; since the
+# local author is the default (2026-12-07), every run asks for the Claude Code
 # one by name — including the ones that start the driver without run_driver.
-# The night* scenarios override it per run.
-export DIAGRAM_AUTHOR_PRIVATE=qwen DIAGRAM_AUTHOR_PUBLIC=hosted
+# The local scenarios (night*, bd-*) override it per run. Until 2026-12-21 they
+# went through a stub `qwen` (Qwen Code, removed) that handed them to `claude`.
+export DIAGRAM_AUTHOR=claude
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DRIVER="$SCRIPTS/docs-and-drawings.sh"
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/dsync-test.XXXXXX")
@@ -218,6 +219,8 @@ JS
   done
   [ -n "$port" ] || { echo "FATAL: no Kuma stub port"; exit 1; }
   echo "http://127.0.0.1:$port/push" > "$H/.config/kuma-diagram-sync-push"
+  # bob's /v1/models for the local sessions, from the same listener
+  mkdir -p "$H/v1"; echo '{"object":"list","data":[{"id":"qwen4:latest","object":"model"}]}' > "$H/v1/models"
 }
 
 # Stub `claude`. $CLAUDE_MODE decides what the "sessions" do.
@@ -228,6 +231,13 @@ install_stubs() {
 # Which session is this? The driver passes the prompt as one argument.
 mode="${CLAUDE_MODE:-normal}"
 prompt="$*"
+turns=""; prev=""
+for a; do [ "$prev" = --max-turns ] && turns="$a"; prev="$a"; done
+# the turn ceiling each session was given (A's catch-up doubles it)
+[ -n "$turns" ] && echo "$turns" >> "$HOME/turns-asked"
+# what the session sees in its view: the names in its working directory, and a
+# marker that exists in nixos-iac on origin only (see view-origin)
+{ echo "== $(basename "$PWD")"; ls -1; [ -f nixos-iac/ORIGIN_ONLY ] && echo "saw-ORIGIN_ONLY"; true; } >> "$HOME/view-seen"
 case "$prompt" in
   *"prompt current-state-sync.md"*) sess=A ;;
   *"prompt physical-layout-sync.md"*) sess=C ;;
@@ -275,60 +285,30 @@ exit 0
 STUB
   chmod +x "$H/.local/bin/claude"
 
-  # Stub `qwen` — the default author since 2026-09-13. It hands the prompt to
-  # the claude stub above, so every scenario exercises the same fake sessions
-  # whichever backend the driver picks; only the harness-specific parts are
-  # its own: a `-o json` result on stdout, a usage-ledger line (what the
-  # driver prices the night from), and $QWEN_MODE=turns to end with exit 53
-  # the way Qwen Code does at --max-session-turns. With --openai-logging-dir it
-# writes one request log per call, the shape Qwen Code 0.23 writes; the
-# ordinary one quotes the filter's code in its REQUEST text, as a session
-# reading this driver would, so keeping it would mean the error field was not
-# what got judged. $QWEN_MODE=refuse ends every call the way the content
-# filter did on 2026-09-16 (exit 0, marker in the transcript, error in the
-# log); refuse-once does that to the first call only. reads-marker is the
-# 2026-10-02 false alarm: a clean session whose transcript quotes the marker
-# inside a tool result, because the file it read names the filter's code.
-  cat > "$H/.local/bin/qwen" <<'STUB'
+  # A fake OpenCode for the local B and D: it records the config the driver
+  # wrote, then plays the session through the claude stub (the prompt is its
+  # last argument). Bob's /v1/models is served by the test's own listener
+  # (build_world), and run_driver points LOCAL_BASE at it.
+  cat > "$H/.local/bin/opencode" <<'STUB'
 #!/usr/bin/env bash
-prompt=""; logdir=""
-base=""; model=""
-while [ $# -gt 0 ]; do case "$1" in -p) prompt="$2"; shift;; --openai-logging-dir) logdir="$2"; shift;; --max-session-turns) turns="$2"; shift;; --openai-base-url) base="$2"; shift;; -m) model="$2"; shift;; esac; shift; done
-# which endpoint and model each session was sent to, and with which key
-printf '%s %s %s %s\n' "$(sed -n 's/.*prompt \([a-z-]*\).*/\1/p' <<<"$prompt" | head -1)" "$base" "$model" "$OPENAI_API_KEY" >> "$REAL_HOME/qwen-calls.log"
-mkdir -p "$HOME/.qwen"
-echo "${turns:-}" >> "$HOME/.qwen/turns-asked"
-# what the session sees in its view: the names in its working directory, and a
-# marker that exists in nixos-iac on origin only (see qwen-view-origin)
-{ echo "== $(basename "$PWD")"; ls -1; [ -f nixos-iac/ORIGIN_ONLY ] && echo "saw-ORIGIN_ONLY"; true; } >> "$HOME/.qwen/view-seen"
-echo '{"models":{"qwen3.8-flash":{"requests":3,"inputTokens":600000,"outputTokens":9000,"cachedTokens":540000}}}' >> "$HOME/.qwen/usage_record.jsonl"
-[ "${QWEN_MODE:-}" = turns ] && { echo '[{"type":"result","result":"Reached max turns"}]'; exit 53; }
-if [ -n "$logdir" ]; then
-  mkdir -p "$logdir"
-  echo '{"request":{"messages":[{"role":"tool","content":"grep DataInspectionFailed"}]},"response":{},"error":null}' > "$logdir/openai-1-ok.json"
-fi
-refuse=""
-case "${QWEN_MODE:-}" in
-  refuse) refuse=1;;
-  refuse-once) [ -e "$REAL_HOME/.refused-once" ] || { refuse=1; touch "$REAL_HOME/.refused-once"; };;
-esac
-if [ -n "$refuse" ]; then
-  [ -n "$logdir" ] && echo '{"request":{"messages":[]},"response":null,"error":{"message":"400 <400> InternalError.Algo.DataInspectionFailed: Input text data may contain inappropriate content."}}' > "$logdir/openai-2-refused.json"
-  echo '[{"type":"result","result":"[API Error: 400 <400> InternalError.Algo.DataInspectionFailed: Input text data may contain inappropriate content.]"}]'
-  exit 0
-fi
+[ "${1:-}" = --version ] && { echo 0.0.0-stub; exit 0; }
+for a; do prompt="$a"; done
+python3 - "$OPENCODE_CONFIG" "$prompt" >> "$REAL_HOME/opencode-calls.log" <<'PY'
+import json, re, sys
+c = json.load(open(sys.argv[1])); m = re.search(r"prompt ([a-z-]+)", sys.argv[2])
+a = c["agent"]["drawing"]
+print(m.group(1) if m else "?", c["provider"]["bob"]["options"]["baseURL"], c["model"],
+      "steps=%s" % a["steps"], "bash=" + ",".join(k for k, v in a["permission"]["bash"].items() if v == "allow"),
+      "default-bash=" + a["permission"]["bash"]["*"], "web=" + str(c["tools"]["webfetch"]), "snapshot=" + str(c.get("snapshot")),
+      "raisonnement=" + c["provider"]["bob"]["models"]["qwen4"].get("options", {}).get("reasoningEffort", "oui"))
+PY
 HOME="$REAL_HOME" "$REAL_HOME/.local/bin/claude" -p "$prompt" >&2; rc=$?
-if [ "${QWEN_MODE:-}" = reads-marker ]; then
-  echo '[{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"FILTERED = \"DataInspectionFailed\"\n400 InternalError.Algo.DataInspectionFailed\n[API Error"}]}},{"type":"result","result":"[stub qwen] rien à signaler"}]'
-  exit $rc
-fi
-echo '[{"type":"result","result":"[stub qwen] rien à signaler"}]'
+echo '{"type":"text","part":{"type":"text","text":"[stub opencode] rien à signaler"}}'
 exit $rc
 STUB
-  chmod +x "$H/.local/bin/qwen"
-  # No KeePass from the fake world: the driver's key lookup goes through ssh,
-  # and the no-key scenario must see that fail rather than fetch a real key
-  # (it did, once — the test quietly used production credentials).
+  chmod +x "$H/.local/bin/opencode"
+  # Nothing in the fake world reaches a real host over ssh (a key lookup in
+  # KeePass once quietly used production credentials here).
   printf '#!/usr/bin/env bash\necho "stub ssh: no remote in the test world" >&2; exit 255\n' > "$H/.local/bin/ssh"
   chmod +x "$H/.local/bin/ssh"
 
@@ -358,10 +338,12 @@ write_gate() { # write_gate <green|red>
 # run_driver <label> [env assignments...] — captures output to $OUT
 run_driver() {
   OUT="$ROOT/out.$1"; shift
-  # The driver hands the qwen stub a private HOME ($HOME/.config/qwen-pipeline);
-  # REAL_HOME is how the stub finds the claude stub again from in there. A fake
-  # key keeps the driver off KeePass.
-  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME" QWEN_API_KEY="stub-key" \
+  # The driver hands OpenCode a private HOME; REAL_HOME is how its stub finds
+  # the claude stub again from in there. LOCAL_BASE is bob, played by the
+  # Kuma listener; PROMPTS_DIR the real prompts.
+  local port; port=$(sed -n 's#.*127.0.0.1:\([0-9]*\)/push#\1#p' "$HOME/.config/kuma-diagram-sync-push")
+  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME" \
+           LOCAL_BASE="http://127.0.0.1:$port/v1" PROMPTS_DIR="$(dirname "$DRIVER")/prompts" \
            FLEET_OUT_FILE="$HOME/.cache/nightly-diagram-sync/fleet.json" \
            FLEET_SCRATCH_DIR="$HOME/git/ludorl82/.diagram-scratch"
     mkdir -p "$(dirname "$FLEET_OUT_FILE")"
@@ -683,34 +665,12 @@ if want author-claude; then
   fresh authorclaude
   run_driver authorclaude DIAGRAM_AUTHOR=claude
   check "B redrew"                   'B: architecture redrawn'
-  nocheck "no cost line for claude"  'cost: .* USD'
   [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
   git -C "$HOME/remotes/labo.git" log -1 --format=%B 2>/dev/null | grep -q 'Co-Authored-By: Claude Opus 5' \
     && ok "commit trailer names Claude" || bad "commit trailer names Claude"
 fi
 
-if want qwen-cost; then
-  say "qwen author: the night is priced from the ledger, commits name the model"
-  fresh qwencost
-  run_driver qwencost
-  check "cost line in the summary"   'cost: [0-9.]+ USD on qwen3.8-flash'
-  [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
-  git -C "$HOME/remotes/labodeludo.dev.git" log -1 --format=%B dev 2>/dev/null | grep -q 'qwen3.8-flash via Qwen Code' \
-    && ok "site commit trailer names the model" || bad "site commit trailer names the model"
-  [ -f "$HOME/.config/qwen-pipeline/.qwen/settings.json" ] && ok "pipeline got its own Qwen Code HOME" || bad "pipeline got its own Qwen Code HOME"
-fi
-
-if want qwen-turns; then
-  say "qwen author hits its turn ceiling: labelled, red, nothing pushed"
-  fresh qwenturns
-  run_driver qwenturns QWEN_MODE=turns
-  check "ceiling reported"          'hit the turn ceiling'
-  check "session failure labelled"  'A: qwen session failed \(exit 53\)'
-  kuma_was down && ok "Kuma pushed DOWN" || bad "Kuma pushed DOWN"
-  [ "$RC" = 1 ] && ok "exit 1" || bad "exit 1 (got $RC)"
-fi
-
-if want qwen-catch-up; then
+if want catch-up; then
   say "A's last full pass is 20 days old: twice the turns, twice the wall clock"
   fresh catchup
   st="$HOME/.local/state/nightly-diagram-sync"
@@ -718,13 +678,13 @@ if want qwen-catch-up; then
   printf 'full %s\n' "$(( $(date +%s) - 20 * 86400 ))" > "$st/seen-A"
   run_driver catchup
   check "the catch-up is announced"   'A: catching up 20d — ceiling raised to 320 turns, 240m'
-  head -1 "$HOME/.config/qwen-pipeline/.qwen/turns-asked" 2>/dev/null | grep -qx 320 \
-    && ok "A's session is given 320 turns" || bad "A's session is given 320 turns (got $(head -1 "$HOME/.config/qwen-pipeline/.qwen/turns-asked" 2>/dev/null))"
+  head -1 "$HOME/turns-asked" 2>/dev/null | grep -qx 320 \
+    && ok "A's session is given 320 turns" || bad "A's session is given 320 turns (got $(head -1 "$HOME/turns-asked" 2>/dev/null))"
   grep -q 'C: catching up' "$OUT" && bad "C has no old base, keeps its ceiling" || ok "C has no old base, keeps its ceiling"
   [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
 fi
 
-if want qwen-catch-up-recent; then
+if want catch-up-recent; then
   say "a full pass 8 days after the last one gets the doubled ceiling too"
   # 2026-11-17/18/19: the weekly full pass did not fit in 160 turns and came back
   # at 160 every night until it turned 14 days old.
@@ -734,11 +694,11 @@ if want qwen-catch-up-recent; then
   printf 'full %s\n' "$(( $(date +%s) - 8 * 86400 ))" > "$st/seen-A"
   run_driver catchuprecent
   check "the full pass is given the ceiling" 'A: catching up 8d — ceiling raised to 320 turns, 240m'
-  head -1 "$HOME/.config/qwen-pipeline/.qwen/turns-asked" 2>/dev/null | grep -qx 320 \
-    && ok "A's session is given 320 turns" || bad "A's session is given 320 turns (got $(head -1 "$HOME/.config/qwen-pipeline/.qwen/turns-asked" 2>/dev/null))"
+  head -1 "$HOME/turns-asked" 2>/dev/null | grep -qx 320 \
+    && ok "A's session is given 320 turns" || bad "A's session is given 320 turns (got $(head -1 "$HOME/turns-asked" 2>/dev/null))"
 fi
 
-if want qwen-delta-night; then
+if want delta-night; then
   say "an ordinary night (a delta, last full pass just now) keeps the normal ceiling"
   fresh deltanight
   run_driver deltanight1 >/dev/null          # the first-ever pass banks the base
@@ -746,15 +706,15 @@ if want qwen-delta-night; then
   echo "a bump" >> "$g/README.md"
   git -C "$g" -c user.email=t@t -c user.name=t commit -qam "a bump"
   git -C "$g" push -q origin HEAD:master
-  rm -f "$HOME/.config/qwen-pipeline/.qwen/turns-asked"
+  rm -f "$HOME/turns-asked"
   run_driver deltanight2
   check "the second pass is a delta, not a full one" 'A: (already matched the repos|current-state.md reconciled).*delta'
   nocheck "a delta night is not a catch-up" 'catching up'
-  head -1 "$HOME/.config/qwen-pipeline/.qwen/turns-asked" 2>/dev/null | grep -qx 160 \
-    && ok "A keeps 160 turns" || bad "A keeps 160 turns (got $(head -1 "$HOME/.config/qwen-pipeline/.qwen/turns-asked" 2>/dev/null))"
+  head -1 "$HOME/turns-asked" 2>/dev/null | grep -qx 160 \
+    && ok "A keeps 160 turns" || bad "A keeps 160 turns (got $(head -1 "$HOME/turns-asked" 2>/dev/null))"
 fi
 
-if want qwen-view-origin; then
+if want view-origin; then
   say "the sessions read origin's files, not the shared checkout's, and nobody's unmerged worktree"
   # 2026-11-20: A read pfsense-iac 13 commits behind and k3s-iac 39 behind (the
   # view was a symlink to whatever a person last pulled) and "corrected" robin and
@@ -770,9 +730,9 @@ if want qwen-view-origin; then
   # somebody's unmerged worktree beside the repo: a .git FILE, not a directory
   git -C "$g/nixos-iac" worktree add -q "$g/nixos-iac-feature" -b feature
   head_before=$(git -C "$g/nixos-iac" rev-parse HEAD)
-  rm -f "$HOME/.config/qwen-pipeline/.qwen/view-seen"
+  rm -f "$HOME/view-seen"
   run_driver viewo
-  seen="$HOME/.config/qwen-pipeline/.qwen/view-seen"
+  seen="$HOME/view-seen"
   grep -qx "saw-ORIGIN_ONLY" "$seen" 2>/dev/null \
     && ok "the session reads a file that exists on origin only" || bad "the session reads a file that exists on origin only"
   grep -qx "nixos-iac-feature" "$seen" 2>/dev/null \
@@ -787,58 +747,13 @@ if want qwen-view-origin; then
   [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
 fi
 
-if want qwen-refuse-once; then
-  say "the content filter refuses A once: saved, retried from a clean tree, lands"
-  fresh refuseonce
-  run_driver refuseonce QWEN_MODE=refuse-once
-  st="$HOME/.local/state/nightly-diagram-sync"
-  check "the refusal is detected"      'A: the API refused this session'
-  check "one retry is announced"       'A: refused by the API — one more try'
-  check "the retry lands and says so"  'A: current-state\.md reconciled \([0-9a-f]+, [a-z]+, after one API refusal\)'
-  check "C untouched by A's refusal"   'C: retired'
-  [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
-  n=$(ls "$st/refused" 2>/dev/null | wc -l)
-  [ "$n" = 1 ] && ok "exactly the refused request is kept" || bad "exactly the refused request is kept (got $n)"
-  ls "$st/refused" 2>/dev/null | grep -q '^A-.*refused\.json$' \
-    && ok "kept under the session's name" || bad "kept under the session's name"
-  [ "$(stat -c %a "$st/refused")" = 700 ] && ok "refused/ is 0700" || bad "refused/ is 0700"
-  [ -z "$(ls -A "$st/requests" 2>/dev/null)" ] \
-    && ok "every other request log is deleted" || bad "every other request log is deleted"
-fi
-
-if want qwen-refuse-twice; then
-  say "the content filter refuses A twice: red, base not banked"
-  fresh refusetwice
-  run_driver refusetwice QWEN_MODE=refuse
-  st="$HOME/.local/state/nightly-diagram-sync"
-  check "one retry, not more"          'A: refused by the API — one more try'
-  [ "$(grep -c 'A: refused by the API — one more try' "$OUT")" = 1 ] \
-    && ok "exactly one retry" || bad "exactly one retry"
-  check "A fails with the refusal code" 'A: qwen session failed \(exit 60\)'
-  [ ! -s "$st/seen-A" ] && ok "A's base is not advanced" || bad "A's base is not advanced"
-  [ "$RC" = 1 ] && ok "exit 1" || bad "exit 1 (got $RC)"
-  n=$(ls "$st/refused" 2>/dev/null | grep -c '^A-')
-  [ "$n" = 2 ] && ok "both refused requests are kept" || bad "both refused requests are kept (got $n)"
-fi
-
-if want qwen-reads-marker; then
-  say "a session READS a file naming the filter's code: not a refusal"
-  fresh readsmarker
-  run_driver readsmarker QWEN_MODE=reads-marker
-  nocheck "no refusal claimed"      'refused by the API'
-  nocheck "no session failed"       'session failed'
-  check "A reconciles"              'A: current-state\.md reconciled'
-  [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
-fi
-
-if want no-key; then
-  say "qwen author without a key: refuses before any session"
-  fresh nokey
-  OUT="$ROOT/out.nokey"
-  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME" QWEN_API_KEY="" ; bash "$DRIVER" ) > "$OUT" 2>&1; RC=$?
-  check "says what is missing" 'no Model Studio API key'
-  [ "$RC" != 0 ] && ok "non-zero exit" || bad "non-zero exit"
+if want author-qwen; then
+  say "DIAGRAM_AUTHOR=qwen (Qwen Code, removed 2026-12-21): refused before anything"
+  fresh authorqwen
+  run_driver authorqwen DIAGRAM_AUTHOR=qwen
+  check "says why"           'not local or claude'
   nocheck "no session started" 'stub claude: session'
+  [ "$RC" = 2 ] && ok "exit 2" || bad "exit 2 (got $RC)"
 fi
 
 if want skip; then
@@ -923,7 +838,7 @@ if want session-fail; then
   say "a session fails: reported, and the night is red"
   fresh sessionfail
   run_driver sessfail CLAUDE_MODE=fail-A
-  check "A reported as failed" 'A: (claude|qwen) session failed'
+  check "A reported as failed" 'A: claude session failed'
   kuma_was down && ok "Kuma pushed DOWN" || bad "Kuma pushed DOWN"
   check "C still reported"     'C: retired'
   [ "$RC" = 1 ] && ok "exit 1" || bad "exit 1 (got $RC)"
@@ -1082,7 +997,7 @@ if want detach; then
   # The follower gets its own process group so the test can HUP exactly what
   # the ssh session would have taken with it — the follower and its tail —
   # and nothing else.
-  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME" QWEN_API_KEY="stub-key" CLAUDE_MODE=slow-A
+  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME" CLAUDE_MODE=slow-A
     setsid bash -c 'echo $$ > "$HOME/follower.pid"; exec bash "$1"' _ "$DRIVER" ) > "$OUT" 2>&1 &
   for _ in $(seq 1 50); do [ -s "$HOME/follower.pid" ] && break; sleep 0.1; done
   sleep 2   # inside session A's four-second nap
@@ -1108,7 +1023,7 @@ if want detach-sshd; then
   fresh detachsshd
   printf 'exec true\n' > "$HOME/.bashrc"
   OUT="$ROOT/out.detachsshd"
-  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME" QWEN_API_KEY="stub-key"
+  ( export GIT="$HOME/git/ludorl82" REAL_HOME="$HOME"
     env -u SHLVL SSH_CLIENT="198.51.100.1 50000 2222" SSH_CONNECTION="198.51.100.1 50000 10.10.10.2 2222" \
       bash "$DRIVER" < /dev/null ) > "$OUT" 2>&1
   RC=$?
@@ -1184,13 +1099,12 @@ if want deadview; then
   [ ! -d "$st/views/A.dead" ] && ok "the dead view is gone" || bad "the dead view is gone"
 fi
 
-# --- the LOCAL author (DIAGRAM_AUTHOR_PRIVATE=night, scripts/night/) ---------
+# --- the LOCAL author (DIAGRAM_AUTHOR=local, scripts/night/) ------------------
 # A stub session.sh stands in for the harness: what is tested here is the
 # driver's side — which files it commits, what it does when bob is down, and
 # that A and C run even on a night where nothing moved.
-night_stub() { # night_stub <mode> — installs a fake harness and a fake opencode
+night_stub() { # night_stub <mode> — installs a fake harness (opencode is install_stubs')
   local d="$HOME/night-stub"; mkdir -p "$d"
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$HOME/.local/bin/opencode"; chmod +x "$HOME/.local/bin/opencode"
   cat > "$d/session.sh" <<STUB
 #!/usr/bin/env bash
 # session.sh <label> <vue> <doc> <mots> <etat>
@@ -1212,7 +1126,7 @@ if want night; then
   say "local author: the fact and the uncertainty queue land, nothing else"
   fresh night
   night_stub fix
-  run_driver night DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub"
+  run_driver night DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub"
   check "A committed through the local harness" 'A: current-state\.md reconciled.*corrections=1'
   check "the night's numbers reach the summary"  'uncertain=1'
   git -C "$HOME/remotes/labo.git" show master:nuit/incertitudes.md 2>/dev/null | grep -q Incertitudes \
@@ -1224,9 +1138,9 @@ if want night; then
     && grep -q '^release docs-and-drawings:' "$HOME/bail.log" \
     && ok "the lease on bob is awaited, taken and given back" || bad "the lease on bob ($(paste -sd'|' "$HOME/bail.log"))"
   [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
-  # a second night with NOTHING moved: the hosted sessions would skip, the local ones rotate
+  # a second night with NOTHING moved: the Claude Code sessions would skip, the local ones rotate
   : > "$HOME/night-calls.log"
-  run_driver night2 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=night-next
+  run_driver night2 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=night-next
   nocheck "a quiet night is not skipped whole" 'no input changed since last run'
   grep -q '^A current-state.md' "$HOME/night-calls.log" && ok "A rotated on a quiet night" \
     || bad "A rotated on a quiet night"
@@ -1238,7 +1152,7 @@ if want night; then
   git -C "$L" pull -q --rebase origin master 2>/dev/null
   printf 'a hand edit\n' >> "$L/current-state.md"
   git -C "$L" -c user.email=t@t -c user.name=t commit -qam "hand edit" && git -C "$L" push -q origin HEAD:master 2>/dev/null
-  run_driver night3 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=night-three
+  run_driver night3 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=night-three
   grep -q '^A current-state.md mots=.*@ligne:[0-9]*-[0-9]*' "$HOME/night-calls.log" \
     && ok "a full night still hands A the document's changed lines" \
     || bad "a full night still hands A the document's changed lines ($(grep '^A ' "$HOME/night-calls.log"))"
@@ -1247,9 +1161,9 @@ if want night; then
   # the weekly recall test: on its day, its one line reaches the summary; any other day, it does not run
   printf '#!/usr/bin/env bash\necho "recall: planted caught 7/10 (stub)"\n' > "$HOME/night-stub/recall.sh"
   chmod +x "$HOME/night-stub/recall.sh"
-  run_driver nightrecall DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_RECALL_DAY="$(date +%u)"
+  run_driver nightrecall DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_RECALL_DAY="$(date +%u)"
   check "on its day, the recall test's line reaches the summary" 'recall: planted caught 7/10 \(stub\)'
-  run_driver nightrecall2 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_RECALL_DAY=9
+  run_driver nightrecall2 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_RECALL_DAY=9
   nocheck "any other day, no recall test" 'recall:'
 
   say "local author, A's last full pass 20 days old: no catch-up ceiling, no catch-up line"
@@ -1257,7 +1171,7 @@ if want night; then
   night_stub fix
   st="$HOME/.local/state/nightly-diagram-sync"; mkdir -p "$st"
   printf 'full %s\n' "$(( $(date +%s) - 20 * 86400 ))" > "$st/seen-A"
-  run_driver nightcatch DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub"
+  run_driver nightcatch DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub"
   nocheck "no 'catching up' under night" 'catching up'
   check "A still ran its night" 'A: current-state\.md reconciled'
 fi
@@ -1313,7 +1227,7 @@ PY
   gq "$G/labo" add -A; gq "$G/labo" commit -qm bloc; gq "$G/labo" push -q
   printf '#!/usr/bin/env bash\necho "$*" >> "%s/read.log"; [ "$1" = bob ] && echo "27.05.20261127.78cc855 (Axolotl)"\n' "$HOME" > "$HOME/read-stub"
   chmod +x "$HOME/read-stub"
-  run_driver hosts1 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/read-stub"
+  run_driver hosts1 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/read-stub"
   check "the table was regenerated" 'hotes: regenerated \(2 hosts'
   t=$(git -C "$HOME/remotes/labo.git" show master:current-state.md)
   grep -qF '| bob | .129 | .129 | `::81` | Supermicro X11SRA-RF · 2× RTX 3060 12 GB | NixOS 27.05 |' <<<"$t" \
@@ -1331,7 +1245,7 @@ PY
     && ok "the committed block verifies" || bad "the committed block verifies"
   grep -q '^A current-state.md' "$HOME/night-calls.log" && ok "A still ran after it" || bad "A still ran after it"
   before=$(git -C "$HOME/remotes/labo.git" rev-parse master)
-  run_driver hosts2 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/read-stub"
+  run_driver hosts2 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/read-stub"
   check "the next night: unchanged" 'hotes: unchanged'
   [ "$(git -C "$HOME/remotes/labo.git" log --format=%s "$before"..master | grep -c 'tables regenerated')" = 0 ] \
     && ok "no empty commit" || bad "no empty commit"
@@ -1374,7 +1288,7 @@ SH
   chmod +x "$HOME/hw-stub"
   port=$(sed -n 's/.*port \([0-9]*\).*/\1/p' "$KUMA_LOG" | head -1)
   echo "http://127.0.0.1:$port/push-hw" > "$HOME/.config/kuma-hardware-push"
-  run_driver hw1 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub"
+  run_driver hw1 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub"
   check "the memory disagreement is said" 'hardware: 1 of 1 machines read; 5 agree, 0 undeclared; DISAGREES: bob memory'
   grep -q "GET /push-hw?status=down" "$KUMA_LOG" && ok "its own monitor heard DOWN" || bad "its own monitor heard DOWN"
   grep -q "GET /push?status=down" "$KUMA_LOG" && bad "A's monitor stays up" || ok "A's monitor stays up"
@@ -1385,16 +1299,16 @@ SH
   git -C "$HOME/remotes/labo.git" show master:fleet.json | grep -q '"64 GiB"' \
     && ok "fleet.json itself is untouched" || bad "fleet.json itself is untouched"
   grep -q '^A current-state.md' "$HOME/night-calls.log" && ok "A still ran" || bad "A still ran"
-  run_driver hw2 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" HW_MEM=67108864
+  run_driver hw2 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" HW_MEM=67108864
   check "agreeing: nothing disagrees" 'hardware: 1 of 1 machines read; 6 agree, 0 undeclared; nothing disagrees'
   grep -q "GET /push-hw?status=up" "$KUMA_LOG" && ok "its monitor heard UP" || bad "its monitor heard UP"
   [ ! -e "$P" ] && ok "no proposal when nothing is to change" || bad "no proposal when nothing is to change"
   # a rerun of the SAME night still reports: the resume must not mute the monitor
-  run_driver hw2b DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" HW_MEM=67108864 NIGHT_ID=hwsame
+  run_driver hw2b DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" HW_MEM=67108864 NIGHT_ID=hwsame
   : > "$KUMA_LOG"
-  run_driver hw2c DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" HW_MEM=67108864 NIGHT_ID=hwsame
+  run_driver hw2c DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" HW_MEM=67108864 NIGHT_ID=hwsame
   grep -q "GET /push-hw?status=up" "$KUMA_LOG" && ok "a resumed night still beats its hardware monitor" || bad "a resumed night still beats its hardware monitor"
-  run_driver hw3 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" DIAGRAM_SHADOW=1 NIGHT_SHADOW=1
+  run_driver hw3 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_OS_CMD="$HOME/hw-stub" DIAGRAM_SHADOW=1 NIGHT_SHADOW=1
   nocheck "not in the shadow run" '^.*hardware: 1 of'
 fi
 
@@ -1403,20 +1317,20 @@ if want night-resume; then
   fresh nightresume
   night_stub afail
   E="$HOME/.local/state/nightly-diagram-sync/nights/n1.json"
-  run_driver resume1 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
+  run_driver resume1 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
   [ "$RC" = 1 ] && ok "A failed, the night is red" || bad "A failed, the night is red (got $RC)"
   st() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["steps"][sys.argv[2]][sys.argv[3]])' "$E" "$1" "$2" 2>/dev/null; }
   [ "$(st A status)" = failed ] && ok "state: A failed" || bad "state: A failed (got $(st A status))"
   st A reason | grep -q 'session failed' && ok "state: A's reason is its summary line" || bad "state: A's reason ($(st A reason))"
   # the rerun of the same night: the failed A is redone
   : > "$HOME/night-calls.log"; night_stub fix
-  run_driver resume2 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
+  run_driver resume2 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
   grep -q '^A ' "$HOME/night-calls.log" && ok "A redone" || bad "A redone"
   [ "$(st A status)" = done ] && [ "$(st A tries)" = 2 ] && ok "state: A done, 2 tries" || bad "state: A done, 2 tries (got $(st A status) $(st A tries))"
   [ "$RC" = 0 ] && ok "the resumed night is green" || bad "the resumed night is green (got $RC)"
   # and once done, a third run of the same night leaves it alone
   : > "$HOME/night-calls.log"
-  run_driver resume2b DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
+  run_driver resume2b DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
   check "A is reported as already done" 'A: already done this night \(resume'
   grep -q '^A ' "$HOME/night-calls.log" && bad "A not redone" || ok "A not redone"
   # a run that died in A: the next one says so and redoes A
@@ -1425,17 +1339,17 @@ import json, sys
 e = json.load(open(sys.argv[1])); e["steps"]["A"]["status"] = "running"; json.dump(e, open(sys.argv[1], "w"))
 PY
   : > "$HOME/night-calls.log"
-  run_driver resume3 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
+  run_driver resume3 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1
   check "the dead step is named" 'died during: A — redoing it'
   grep -q '^A ' "$HOME/night-calls.log" && ok "the dead A is redone" || bad "the dead A is redone"
   # NIGHT_RESUME=0: everything again
   : > "$HOME/night-calls.log"
-  run_driver resume4 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1 NIGHT_RESUME=0
+  run_driver resume4 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n1 NIGHT_RESUME=0
   grep -q '^A ' "$HOME/night-calls.log" \
     && ok "NIGHT_RESUME=0 redoes A" || bad "NIGHT_RESUME=0 redoes A"
   # another night starts clean
   : > "$HOME/night-calls.log"
-  run_driver resume5 DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n2
+  run_driver resume5 DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub" NIGHT_ID=n2
   grep -q '^A ' "$HOME/night-calls.log" && ok "a new night does A again" || bad "a new night does A again"
 fi
 
@@ -1443,19 +1357,19 @@ if want night-down; then
   say "local author, bob unreachable: skipped by name, red, no fallback"
   fresh nightdown
   night_stub down
-  run_driver nightdown DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub"
+  run_driver nightdown DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub"
   check "the skip is named" 'A: skipped — bob or qwen4 unreachable'
   [ "$RC" = 1 ] && ok "exit 1" || bad "exit 1 (got $RC)"
   kuma_was down && ok "Kuma pushed DOWN" || bad "Kuma pushed DOWN"
   grep -q '^=== A$' "$HOME/claude-prompts.log" 2>/dev/null \
-    && bad "no hosted fallback for A" || ok "no hosted fallback for A"
+    && bad "no other author for A" || ok "no other author for A"
 fi
 
 if want night-stray; then
   say "local author touching another file: nothing committed"
   fresh nightstray
   night_stub stray
-  run_driver nightstray DIAGRAM_AUTHOR_PRIVATE=night NIGHT_DIR="$HOME/night-stub"
+  run_driver nightstray DIAGRAM_AUTHOR=local NIGHT_DIR="$HOME/night-stub"
   check "the stray file is refused" 'A: FAILED \(unexpected files: autre\.md\)'
 fi
 
@@ -1478,55 +1392,30 @@ if want night-shadow; then
 fi
 
 if want bd-local; then
-  say "everything local: B and D through OpenCode on qwen4 at bob, no hosted key fetched"
+  say "everything local: B and D through OpenCode on qwen4 at bob"
   fresh bdlocal
   night_stub fix
-  # bob's /v1/models, served by the test's own listener; a fake OpenCode that
-  # records the config the driver wrote, then plays the session through the
-  # claude stub (the prompt is its last argument)
   port=$(sed -n 's#.*127.0.0.1:\([0-9]*\)/push#\1#p' "$HOME/.config/kuma-diagram-sync-push")
-  mkdir -p "$HOME/v1"; echo '{"object":"list","data":[{"id":"qwen4:latest","object":"model"}]}' > "$HOME/v1/models"
-  cat > "$HOME/.local/bin/opencode" <<'STUB'
-#!/usr/bin/env bash
-[ "${1:-}" = --version ] && { echo 0.0.0-stub; exit 0; }
-for a; do prompt="$a"; done
-python3 - "$OPENCODE_CONFIG" "$prompt" >> "$REAL_HOME/opencode-calls.log" <<'PY'
-import json, re, sys
-c = json.load(open(sys.argv[1])); m = re.search(r"prompt ([a-z-]+)", sys.argv[2])
-a = c["agent"]["drawing"]
-print(m.group(1) if m else "?", c["provider"]["bob"]["options"]["baseURL"], c["model"],
-      "steps=%s" % a["steps"], "bash=" + ",".join(k for k, v in a["permission"]["bash"].items() if v == "allow"),
-      "default-bash=" + a["permission"]["bash"]["*"], "web=" + str(c["tools"]["webfetch"]), "snapshot=" + str(c.get("snapshot")),
-      "raisonnement=" + c["provider"]["bob"]["models"]["qwen4"].get("options", {}).get("reasoningEffort", "oui"))
-PY
-HOME="$REAL_HOME" "$REAL_HOME/.local/bin/claude" -p "$prompt" >&2; rc=$?
-echo '{"type":"text","part":{"type":"text","text":"[stub opencode] rien à signaler"}}'
-exit $rc
-STUB
-  chmod +x "$HOME/.local/bin/opencode"
-  run_driver bdlocal DIAGRAM_AUTHOR_PRIVATE=night DIAGRAM_AUTHOR_PUBLIC=local QWEN_API_KEY= \
+  run_driver bdlocal DIAGRAM_AUTHOR=local \
     NIGHT_DIR="$HOME/night-stub" LOCAL_BASE="http://127.0.0.1:$port/v1" PROMPTS_DIR="$(dirname "$DRIVER")/prompts"
   check "B redrew"                            'B: architecture redrawn'
   check "the job log names OpenCode on bob"   'B: qwen4 on bob \(local\) via OpenCode'
   check "the model's closing words are logged" 'B says: \[stub opencode\]'
-  check "the summary says nothing was hosted" 'hosted: none'
-  nocheck "no Model Studio key was asked for" 'no Model Studio API key'
   grep -q "^arch http://127.0.0.1:$port/v1 bob/qwen4 steps=60 bash=npm --prefix site run build,git -C site diff,git -C site status,ls default-bash=deny web=False snapshot=False raisonnement=none$" "$HOME/opencode-calls.log" \
     && ok "B: bob, qwen4, 60 steps, only its four commands, no web" || { bad "B: bob, qwen4, 60 steps, only its four commands, no web"; cat "$HOME/opencode-calls.log"; }
-  [ ! -s "$HOME/qwen-calls.log" ] && ok "Qwen Code never ran" || { bad "Qwen Code never ran"; cat "$HOME/qwen-calls.log"; }
   git -C "$HOME/remotes/labodeludo.dev.git" log -1 --format=%B dev | grep -q 'on bob (local) via OpenCode' \
     && ok "the site commit names OpenCode on bob" || bad "the site commit names OpenCode on bob"
   [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
 
-  say "B and D local, bob down: B is skipped and says why, nothing hosted"
+  say "B and D local, bob down: B is skipped and says why"
   fresh bddown
   night_stub fix
   port=$(sed -n 's#.*127.0.0.1:\([0-9]*\)/push#\1#p' "$HOME/.config/kuma-diagram-sync-push")
-  run_driver bddown DIAGRAM_AUTHOR_PRIVATE=night DIAGRAM_AUTHOR_PUBLIC=local QWEN_API_KEY= \
+  rm -f "$HOME/v1/models"   # bob does not answer
+  run_driver bddown DIAGRAM_AUTHOR=local \
     NIGHT_DIR="$HOME/night-stub" LOCAL_BASE="http://127.0.0.1:$port/v1" PROMPTS_DIR="$(dirname "$DRIVER")/prompts"
   check "B says bob is unreachable" 'B: bob or qwen4 unreachable'
-  check "B is reported as failed"   'B: qwen session failed \(exit 4\)'
-  [ ! -s "$HOME/qwen-calls.log" ] && ok "no hosted fallback" || bad "no hosted fallback"
+  check "B is reported as failed"   'B: local session failed \(exit 4\)'
   [ "$RC" != 0 ] && ok "the run is not green" || bad "the run is not green (got $RC)"
 fi
 

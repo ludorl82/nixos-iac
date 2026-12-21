@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # session.sh <label> <view> <doc> <words.txt> <state-dir>
 #
-# ONE night reconciliation session on LOCAL qwen4 (bob's Ollama, 128k),
+# ONE night reconciliation session on LOCAL qwen4 (bob's llama-server, 192k),
 # guided OpenCode harness. Called by docs-and-drawings.sh (reconcile_doc)
-# when DIAGRAM_AUTHOR_PRIVATE=night; see scripts/night/README.md for the why.
+# when DIAGRAM_AUTHOR=local, the default; see scripts/night/README.md for the why.
 #
 #   <view>   the session's directory: labo/ (detached worktree) and one directory per repo
 #   <doc>    the document, relative to labo/ (current-state.md)

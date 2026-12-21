@@ -2,9 +2,10 @@
 
 La session A de `docs-and-drawings.sh` réconcilie `labo/current-state.md` avec
 les dépôts, disposition physique comprise (`physical-layout.md` en est devenu une
-section le 2026-12-12 ; C, qui le réconciliait, est retirée). **Depuis le 2026-12-07, par défaut**
-(`DIAGRAM_AUTHOR_PRIVATE=qwen` ramène l'hébergé), elles tournent sur **qwen4, en local** (Ollama de bob, 128k) : rien de privé ne sort
-de la maison, et il n'y a **aucun repli hébergé**. Si bob ne répond pas, la session
+section le 2026-12-12 ; C, qui le réconciliait, est retirée). **Depuis le 2026-12-07**,
+elles tournent sur **qwen4, en local** (llama-server de bob, 192k par requête depuis le 2026-12-21) : rien de privé ne sort
+de la maison, et il n'y a **aucun repli hébergé** (Qwen Code sur Model Studio, l'ancien auteur,
+est retiré du pilote depuis le 2026-12-21 ; `DIAGRAM_AUTHOR=claude` ramène les sessions Claude Code d'avant). Si bob ne répond pas, la session
 saute, avec sa raison, et Kuma passe au rouge.
 
 **L'écriture de A et C est COUPÉE depuis le 2026-12-08** (`NIGHT_WRITE=1` la rallume).
@@ -21,13 +22,11 @@ coupée ». On ne rallume l'écriture que quand une garde plus stricte bloque ce
 cas.
 
 **B et D (les dessins publics du site) sont locaux aussi depuis le 2026-12-07.**
-Ils passent par OpenCode sur le même qwen4 (`DIAGRAM_AUTHOR_PUBLIC=hosted` ramène
-Qwen Code sur Model Studio). Ce ne sont pas des sessions guidées comme A et C :
+Ils passent par OpenCode sur le même qwen4. Ce ne sont pas des sessions guidées comme A et C :
 l'agent a les outils `read`, `edit`, `grep` et `glob` d'OpenCode, plus seulement les
 commandes shell que la tâche nomme (tout le reste du shell est refusé). Les portes
 du pilote après la session restent les mêmes : le build, `scan-public.py` et la liste
-des fichiers permis. La nuit n'appelle donc plus aucun modèle hébergé, et la clé
-Model Studio n'est même plus lue.
+des fichiers permis. La nuit n'appelle donc plus aucun modèle hébergé.
 
 Décidé par Ludo le 2026-12-07. Le plan complet (bancs, critères, migration) est dans
 `labo`, à la section de la nuit.
