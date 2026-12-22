@@ -10,8 +10,11 @@ du dépôt labo, sous git : `consignes.md` (comment Ludo veut qu'on travaille)
 et `domaines/<domaine>.md` (les règles et les pièges d'un domaine). Règles
 du dossier : `agents/README.md`.
 
-- Avant le premier geste d'une session de travail, appelle
-  `agents_consignes` (labo-mcp ; `labo_agents_consignes` dans OpenCode).
+- Avant ton prochain geste, si le résultat de `agents_consignes` n'est pas
+  déjà dans cette conversation, appelle-le (labo-mcp ;
+  `labo_agents_consignes` dans OpenCode). Ça vaut au démarrage, mais aussi
+  dans une conversation reprise (`--resume`) ou résumée, même longue : une
+  reprise recharge ces consignes sans rejouer l'appel.
   Avant de toucher à un domaine, lis son fichier :
   `git -C ~/git/ludorl82/labo fetch` puis
   `git -C ~/git/ludorl82/labo show origin/master:agents/domaines/<domaine>.md`.
