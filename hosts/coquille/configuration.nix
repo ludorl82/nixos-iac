@@ -234,6 +234,10 @@ in
   # /var/lib/console/ssh was seeded at install (worker2's container key) —
   # the :2222 identity is therefore the SAME as today's console.
   homelab.console.stableHostKeys = true;
+  # The image is rebuilt every Monday and proposed as a pull request on
+  # homelab.console.image above
+  # (console-image-weekly); see modules/console-container.nix.
+  homelab.console.weeklyImage = true;
   # Remote Control on boot, so the phone can reach this console without an
   # SSH-in first. Only here — worker2's emergency console stays silent.
   homelab.console.claudeSession = true;
