@@ -255,6 +255,11 @@ in
       default = false;
       description = "Install OpenCode (qwen4 on bob) and the console's shared labo-* commands. The name is older than the job: until 2026-12-09 it also opened a tmux session `qwen` running Qwen Code on Alibaba Model Studio, now retired.";
     };
+    weeklyImage = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Rebuild the console image every week on this host and open the nixos-iac pull request that changes the digest pinned for it (console-image-weekly). Never restarts the container: that happens when a person merges the pull request.";
+    };
     stableHostKeys = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -537,6 +542,49 @@ in
       description = "Periodic snapshot of the console's Claude tmux windows";
       wantedBy = [ "timers.target" ];
       timerConfig = { OnBootSec = "5min"; OnUnitActiveSec = "5min"; };
+    };
+
+    # The weekly image (2026-12-22). The base, ludorl82/console, is rebuilt on
+    # Docker Hub every Sunday; until now nothing carried that to the image the
+    # console actually runs, which was pinned by digest and rebuilt by hand —
+    # the one in service was four months old. This rebuilds it on the host
+    # (scripts/console-image-weekly.sh: fresh base, no cache, started once,
+    # pushed to the registry) and has the console itself open the pull request
+    # that moves the pin (scripts/console-image-pr.sh, run through `docker
+    # exec`, where git and gh are).
+    #
+    # It stops at the pull request ON PURPOSE. Applying a new digest recreates
+    # the container and ends every session in it; console-claude-session
+    # reopens the windows, but a person chooses when.
+    #
+    # Monday, not Sunday: GitHub starts the base's 03:00 UTC Sunday rebuild
+    # anywhere up to half a day late.
+    systemd.services.console-image-weekly = lib.mkIf cfg.weeklyImage {
+      description = "Rebuild the console image and propose its digest";
+      after = [ "docker.service" "network-online.target" ];
+      wants = [ "network-online.target" ];
+      path = [ config.virtualisation.docker.package pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ];
+      environment = {
+        HOME = "/root";
+        CONSOLE_IMAGE_REPO = "docker.tptpt.in:5000/console-personal";
+        CONSOLE_IMAGE_CA = "${config.labo.private.caCert}";
+        # In the bind-mounted home: the same path on both sides of the mount.
+        CONSOLE_IMAGE_SHARE = "/home/ludorl82/.cache/console-image";
+        CONSOLE_IMAGE_PR_CMD = "docker exec -u ludorl82 console bash /home/ludorl82/.cache/console-image/console-image-pr.sh";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        TimeoutStartSec = "45min";
+        Nice = 10;
+        IOSchedulingClass = "idle";
+        ExecStartPre = "${pkgs.coreutils}/bin/install -D -m 0755 ${../scripts/console-image-pr.sh} /home/ludorl82/.cache/console-image/console-image-pr.sh";
+        ExecStart = "${pkgs.bash}/bin/bash ${../scripts/console-image-weekly.sh}";
+      };
+    };
+    systemd.timers.console-image-weekly = lib.mkIf cfg.weeklyImage {
+      description = "Weekly rebuild of the console image";
+      wantedBy = [ "timers.target" ];
+      timerConfig = { OnCalendar = "Mon *-*-* 09:00:00 UTC"; Persistent = true; RandomizedDelaySec = "10min"; };
     };
 
     # Installs OpenCode (pinned) and the console's shared commands in the
