@@ -33,13 +33,22 @@ let
     # rendering a real tab as a literal underscore. A tab-separated manifest
     # therefore parses as one field and matches nothing — which is exactly how
     # this failed silently the first time (2026-08-20).
+    # OpenCode windows first: a bare `opencode` opened by hand has no id on its
+    # window until this finds the session it created (see the script). Best
+    # effort: a failure here costs the OpenCode windows, never the Claude ones.
+    "$docker" exec -i -u ludorl82 console python3 -I - \
+      < ${./console-opencode-windows.py} >/dev/null 2>&1 || true
+
+    # One id per window: a Claude Code session (a uuid) or an OpenCode one
+    # (ses_…). A window never carries both, so the two options are simply
+    # printed side by side.
     if ! "$docker" exec -u ludorl82 console tmux -L console list-windows -t claude \
-         -F '#{window_name}|#{@claude_session_id}|#{pane_current_path}' > "$tmp" 2>/dev/null; then
+         -F '#{window_name}|#{@claude_session_id}#{@opencode_session_id}|#{pane_current_path}' > "$tmp" 2>/dev/null; then
       rm -f "$tmp"; exit 0
     fi
 
-    # Drop windows with no recorded id (started by hand, nothing to resume).
-    ${pkgs.gnugrep}/bin/grep -P '^[^|]*\|[0-9a-f-]{36}\|' "$tmp" > "$tmp.f" || true
+    # Drop windows with no recorded id (a plain shell, nothing to resume).
+    ${pkgs.gnugrep}/bin/grep -P '^[^|]*\|([0-9a-f-]{36}|ses_[A-Za-z0-9]{8,64})\|' "$tmp" > "$tmp.f" || true
     mv "$tmp.f" "$tmp"
     if [ ! -s "$tmp" ]; then rm -f "$tmp"; exit 0; fi
 
@@ -463,7 +472,7 @@ in
           ensure_all_fixed
 
           # Restore from the snapshot if there is one. Each line is
-          # name|session-uuid|cwd, written by console-claude-snapshot from live
+          # name|session-id|cwd, written by console-claude-snapshot from live
           # tmux state (`|` because tmux mangles control characters).
           n=0
           if [ -s ${manifest} ]; then
@@ -472,6 +481,23 @@ in
               # A fixed window was created above with its own stable id.
               case " $fixed " in *" $wname "*) continue ;; esac
               [ -n "$wcwd" ] || wcwd=/home/ludorl82/tmp
+              # An OpenCode window (2026-12-22): reopened on its session when
+              # OpenCode still has it, on a new one otherwise. The listing is
+              # per project, hence the cd.
+              case "$uuid" in ses_*)
+                if ${docker} exec -u ludorl82 -w "$wcwd" console \
+                     /home/ludorl82/.local/bin/opencode session list --format json </dev/null 2>/dev/null \
+                     | grep -qF "\"$uuid\""; then
+                  cmd="/home/ludorl82/.local/bin/opencode -s $uuid"
+                else
+                  echo "OpenCode no longer has $uuid; opening $wname on a new session"
+                  cmd="/home/ludorl82/.local/bin/opencode"
+                fi
+                n=$((n + 1))
+                tm new-window -d -t "claude:" -n "$wname" -c "$wcwd" "$cmd" || continue
+                tm set-option -w -t "claude:$wname" @opencode_session_id "$uuid"
+                continue ;;
+              esac
               # Resume only if the transcript is still on disk; otherwise start
               # a fresh conversation that KEEPS the id, so the window's identity
               # survives even when its history does not.
