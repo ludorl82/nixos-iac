@@ -230,7 +230,7 @@ in
   # x86_64 counterpart of worker2's arm64 pin. Registry tag :arm64 preserves
   # the old manifest from GC; a true multi-arch index replaces both pins
   # when worker2's container next updates (Phase 4/5).
-  homelab.console.image = "docker.tptpt.in:5000/console-personal@sha256:5f420318906472e1f9804e21ef8ce8eaf03c9191a8edbd4d656a3d05b8f15dad";
+  homelab.console.image = "docker.tptpt.in:5000/console-personal@sha256:a5999ae19ee21359a6827690092edcb5302be0481a6fcc0806915a6d3323ff65";
   # /var/lib/console/ssh was seeded at install (worker2's container key) —
   # the :2222 identity is therefore the SAME as today's console.
   homelab.console.stableHostKeys = true;
