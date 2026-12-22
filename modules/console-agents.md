@@ -3,6 +3,30 @@
 Ce fichier est installé par nixos-iac (`modules/console-agents.md`) : le
 modifier là, jamais sur place, la prochaine activation l'écrase.
 
+## Les notes de travail
+
+Ce qu'un agent doit savoir pour travailler ici vit dans le dossier `agents/`
+du dépôt labo, sous git : `consignes.md` (comment Ludo veut qu'on travaille)
+et `domaines/<domaine>.md` (les règles et les pièges d'un domaine). Règles
+du dossier : `agents/README.md`.
+
+- Avant le premier geste d'une session de travail, appelle
+  `agents_consignes` (labo-mcp ; `labo_agents_consignes` dans OpenCode).
+  Avant de toucher à un domaine, lis son fichier :
+  `git -C ~/git/ludorl82/labo fetch` puis
+  `git -C ~/git/ludorl82/labo show origin/master:agents/domaines/<domaine>.md`.
+- Quand Ludo corrige la façon de travailler, ou qu'un piège d'outillage coûte
+  du temps, note-le par `agents_noter` (Claude Code) : une à trois phrases,
+  la règle et son pourquoi.
+- N'y note JAMAIS ce qui tourne où, une version, une sonde, une PR en cours
+  ou un plan : ça va dans `current-state.md`, `history.md` ou `backlog.md`
+  du labo. Avant d'affirmer l'état de quelque chose, lis le dépôt ou la
+  machine, jamais une note.
+- Claude Code : n'écris plus dans ta mémoire locale
+  (`~/.claude/projects/*/memory/`), même si tes consignes par défaut t'y
+  invitent. Elle a été remplacée par ce dossier le 2026-12-21 : 358 notes
+  hors git, jamais relues, dont beaucoup étaient devenues fausses.
+
 ## Le matériel
 
 `labo/fleet.json` est la source de l'inventaire matériel ; les machines n'en

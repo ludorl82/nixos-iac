@@ -110,9 +110,10 @@ let
     };
 
     # SAME INSTRUCTIONS AS CLAUDE CODE (Ludo, 2026-12-07: « les mêmes skills
-    # et instructions que Claude Code »). Claude Code here starts from its
-    # memory index (MEMORY.md), so OpenCode does too, after a short page on
-    # the console's tools and the way work is done (opencode-console.md).
+    # et instructions que Claude Code »). Both start from console-agents.md,
+    # which sends them to the agents' working notes (labo/agents/, through
+    # labo-mcp's agents_consignes) after a short page on the console's tools
+    # and the way work is done (opencode-console.md).
     # Skills need nothing: OpenCode reads ~/.claude/skills itself (checked
     # with `opencode debug skill`: cast, voix-bob, voix-ludo, the synced ones).
     #
@@ -120,7 +121,11 @@ let
     # il devrait lire la mémoire de Claude Code et celle de Claude ») :
     # - its own, written by it: opencodeMemory (MEMOIRE.md + one file a fact,
     #   in the console's home, so in the nightly home backup);
-    # - Claude Code's (MEMORY.md and its files), READ-ONLY: permission.edit;
+    # - the agents' working notes (labo/agents/, Ludo, 2026-12-21), READ-ONLY:
+    #   labo-mcp's agents_consignes, then the domain files from the labo
+    #   clone at origin/master. They replaced Claude Code's local memory
+    #   (MEMORY.md), which was loaded here until then: 358 notes outside
+    #   git, never reviewed, many of them stale;
     # - Ludo's (labo/memoire/, the Claude app's), READ-ONLY, through labo-mcp's
     #   memoire_index/lire/chercher (client « console » = lecture_tout,
     #   k3s-iac#336), never the clone in ~/git, which can lag by weeks.
@@ -128,12 +133,12 @@ let
       "/home/ludorl82/.config/opencode/console.md"   # installed below: no /nix/store in the container
       "/home/ludorl82/.config/opencode/console-agents.md"   # shared with Claude Code (~/.claude/CLAUDE.md)
       "${opencodeMemory}/MEMOIRE.md"
-      "/home/ludorl82/.claude/projects/-home-ludorl82-tmp/memory/MEMORY.md"
     ];
 
     # The console's own tools first (Ludo: « opencode peut se servir des
     # outils de console »). Of labo-mcp, ONLY what the console has no command
-    # for (Ludo, 2026-12-07): Ludo's memory (read), the web search and page
+    # for (Ludo, 2026-12-07): Ludo's memory (read), the agents' working
+    # notes (read, 2026-12-21), the web search and page
     # reader, Cronicle, and handing a task to Claude Code. Everything else —
     # lab state, hosts, repos, GitHub, k3s, Argo, AWS, Cloudflare, Grafana,
     # the house, cinema — is off HERE only; the Claude app keeps it all.
@@ -141,6 +146,7 @@ let
     # "labo_*" sorts before the names below, and the last match wins (checked).
     tools = { "labo_*" = false; } // lib.genAttrs [
       "labo_memoire_index" "labo_memoire_lire" "labo_memoire_chercher"
+      "labo_agents_consignes"
       "labo_web_*" "labo_cronicle_*" "labo_confier_a_claude_code"
     ] (_: true);
 
