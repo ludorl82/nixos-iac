@@ -570,13 +570,24 @@ in
 
   # Model cache of the bench pods (k3s-iac banc-modeles/, hostPath): GGUF
   # files and Ollama blobs, so a model is downloaded once, not every night.
-  # On the NVMe root (700+ GB free), next to the host's own Ollama blobs.
-  systemd.tmpfiles.rules = [ "d /var/lib/banc-modeles 0755 root root -" ];
+  # Since 2026-12-22 on its own volume, /mnt/modeles/banc: at 307 GB it had
+  # taken the NVMe root to 82 %, and the Q6 and Q8 trials need 130 GB more.
+  # `modeles-lv` is striped over the three SATA SSDs, so a big GGUF loads from
+  # all three at once. No redundancy, on purpose: everything here can be
+  # downloaded again. The bench mounts the directory with `type: Directory`,
+  # so a missing volume fails the job instead of filling the root; that is
+  # also why no tmpfiles rule creates it.
+  fileSystems."/mnt/modeles" = {
+    device = "/dev/backup-vg/modeles-lv";
+    fsType = "ext4";
+    options = [ "nofail" "noatime" "x-systemd.device-timeout=30s" ];
+  };
 
   ## --- Ubuntu-era backup volume (adopted 2026-09-16) ----------------------
   ##
   ## The three SATA SSDs (224+447+224 GB) survived the NixOS reinstall as
-  ## LVM `backup-vg/backup-lv`, 894 GB ext4: the Timeshift snapshots of the
+  ## LVM `backup-vg/backup-lv`, 894 GB ext4 (200 GB since 2026-12-22, the rest
+  ## went to `modeles-lv`, above): the Timeshift snapshots of the
   ## Ubuntu bob (Apr-Jun 2025 - system only, /home and docker were excluded)
   ## and the Blu-ray scratch dirs `2d_temp`, `3d_temp`, `BD3D2MK3D`. Same
   ## shape as vega's and encodeur's backup-vg. Plain LVM, default udev
