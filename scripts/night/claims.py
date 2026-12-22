@@ -4,7 +4,7 @@
 Splits lines SA..SB (1-indexed) of a document into numbered CLAIMS, the unit the
 night session judges one by one (scripts/night/README.md):
   - prose: one sentence, split into clauses if it exceeds 140 characters;
-  - table: ONE CELL (the 1st column names the row); a long cell yields one claim
+  - table: ONE CELL (row_name says how its row is named); a long cell yields one claim
     per sentence, then per clause;
   - diagram (``` block): one non-empty line.
 Headings, empty lines, table separators, HTML comments, GENERATED BLOCKS
@@ -85,6 +85,21 @@ cells = lambda l: [c.strip() for c in l.strip().strip("|").split("|")]
 i, fence, header, para = SA, None, None, []
 
 
+def row_name(header, c, at):
+    """What names a table row: its 1st column, plus the 2nd when another row of the
+    same table has the same 1st one. « Namespace = `logging` » named both Loki's row
+    and Alloy's: on 2026-12-12 Loki's node was judged against the Alloy DaemonSet."""
+    a = b = at
+    while a > 1 and L[a - 2].strip().startswith("|"):
+        a -= 1
+    while b < len(L) and L[b].strip().startswith("|"):
+        b += 1
+    name = f"{header[0] or '?'} = {c[0]}" if c else "?"
+    if len(c) > 2 and len(header) > 2 and sum(cells(x)[0] == c[0] for x in L[a - 1:b]) > 1:
+        name += f", {header[1] or '?'} = {c[1]}"
+    return name
+
+
 def flush_para():
     global para
     if not para:
@@ -131,9 +146,9 @@ while i <= min(SB, len(L)):
         elif header is None:
             header = c
         else:
-            # one claim per CELL (the 1st column names the row); a long cell
+            # one claim per CELL (row_name names the row); a long cell
             # (a paragraph) yields one claim per sentence. The text stays exact.
-            row = f"{header[0] or '?'} = {c[0]}" if c else "?"
+            row = row_name(header, c, i)
             for h, v in list(zip(header, c))[1:]:
                 if not v or v in ("—", "-", "–"):
                     continue

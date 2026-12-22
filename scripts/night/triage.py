@@ -65,6 +65,14 @@ retire l'entrée. Un piège trouvé (une lecture fausse qui reviendra) va dans
 """
 
 
+def shown(a):
+    """The claim as the queue shows it. A table cell comes with its row and column
+    (claims.py's "seen"): « bob » alone could not be settled, and the queue took two
+    correct contradictions of Loki's node for false alarms (2026-12-12, 2026-12-18)."""
+    seen = a.get("seen") or ""
+    return " ".join((seen if seen.startswith("[tableau") else a["text"]).split())
+
+
 def relation(text):
     return bool(RELATION.search(text))
 
@@ -115,7 +123,7 @@ def uncertain(sel, ver, p2, output, label, doc):
                 why = "remplacement refusé par les gardes : " + attempts[-1].get("answer", "")[:240]
             else:
                 why = "aucun remplacement proposé en passe 2 (le modèle a douté ou a manqué de temps)"
-        text = " ".join(a["text"].split())
+        text = shown(a)
         if f"« {text} »" in existing:
             continue  # already in the queue, not settled yet
         proof = ""
@@ -190,7 +198,7 @@ def neighbours(sel, ver, root, output, label, doc, seen_f):
                 found.append((val, close[:3]))
         if not found:
             continue
-        text = " ".join(a["text"].split())
+        text = shown(a)
         x = v.get(str(a["num"]), {})
         new += [val for val, _ in found]
         what = " ; ".join(f"« {val} » n'existe dans aucun dépôt, mais « {' », « '.join(p)} » oui" for val, p in found)
