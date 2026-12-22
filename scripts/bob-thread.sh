@@ -239,7 +239,7 @@ title=$(head -1 output/title.txt 2>/dev/null)
   [ -n "$guards" ] && printf '> **Site guards failed**: %s\n\n' "$guards"
   [ -s output/draft ] && { printf '> **Verifier doubts**:\n'; sed 's/^/> - /' output/draft; echo; }
   cat output/pr.md 2>/dev/null || echo "(the model wrote no body)"
-  printf '\n---\nWritten by Opus 5.5 (`claude -p`, no shell), Cronicle « K — Le fil de Bob ». Guards: %s.\n\n' \
+  printf '\n---\nWritten by Opus (`claude -p --model opus`, no shell; the modele field of the digest names the exact version), Cronicle « K — Le fil de Bob ». Guards: %s.\n\n' \
     "${guards:-same links in both languages, check-summary-length, check-bob-register and astro build passed}"
   printf '🤖 Generated with [Claude Code](https://claude.com/claude-code)\n'
 } > "$scratch/body.md"
