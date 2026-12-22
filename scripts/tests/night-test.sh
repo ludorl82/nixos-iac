@@ -553,6 +553,59 @@ d=$(cat "$K/doc.md")
 has "noeuds: the control plane, its taint, cloud VM" "$d" '| `aws` | control-plane, etcd | `dedicated=controlplane:NoSchedule` | — | cloud VM | `10.10.10.7` | amd64 | v1.37.2+k3s1 |'
 has "noeuds: a cordoned agent does not show its transient state" "$d" '| `worker3` | agent | — | — | VM on `bob` | `172.16.10.133` | amd64 | v1.37.2+k3s1 |'
 
+echo "== tables.py: the workloads (2026-12-22)"
+cat > "$K/kubectl-w" <<'STUB'
+#!/usr/bin/env bash
+cat <<'JSON'
+{"items":[
+ {"kind":"Deployment","metadata":{"namespace":"logging","name":"loki"},"spec":{"replicas":1}},
+ {"kind":"Deployment","metadata":{"namespace":"cloudflared","name":"cloudflared"},"spec":{"replicas":2}},
+ {"kind":"Deployment","metadata":{"namespace":"web","name":"off"},"spec":{"replicas":0}},
+ {"kind":"Deployment","metadata":{"namespace":"web","name":"restarting"},"spec":{"replicas":1}},
+ {"kind":"StatefulSet","metadata":{"namespace":"argocd","name":"ctl"},"spec":{"replicas":1}},
+ {"kind":"DaemonSet","metadata":{"namespace":"logging","name":"alloy"},"spec":{},"status":{"desiredNumberScheduled":10}},
+ {"kind":"DaemonSet","metadata":{"namespace":"kube-system","name":"svclb-traefik-32e0dd41"},"spec":{},"status":{"desiredNumberScheduled":10}},
+ {"kind":"Pod","metadata":{"namespace":"logging","name":"loki-67b-x","labels":{"pod-template-hash":"67b"},"ownerReferences":[{"kind":"ReplicaSet","name":"loki-67b"}]},"spec":{"nodeName":"vega"},"status":{"phase":"Running"}},
+ {"kind":"Pod","metadata":{"namespace":"logging","name":"loki-67b-old","labels":{"pod-template-hash":"67b"},"ownerReferences":[{"kind":"ReplicaSet","name":"loki-67b"}]},"spec":{"nodeName":"bob"},"status":{"phase":"Failed"}},
+ {"kind":"Pod","metadata":{"namespace":"cloudflared","name":"c1","labels":{"pod-template-hash":"5"},"ownerReferences":[{"kind":"ReplicaSet","name":"cloudflared-5"}]},"spec":{"nodeName":"stella"},"status":{"phase":"Running"}},
+ {"kind":"Pod","metadata":{"namespace":"cloudflared","name":"c2","labels":{"pod-template-hash":"5"},"ownerReferences":[{"kind":"ReplicaSet","name":"cloudflared-5"}]},"spec":{"nodeName":"bob"},"status":{"phase":"Running"}},
+ {"kind":"Pod","metadata":{"namespace":"argocd","name":"ctl-0","ownerReferences":[{"kind":"StatefulSet","name":"ctl"}]},"spec":{"nodeName":"bob"},"status":{"phase":"Running"}}
+]}
+JSON
+STUB
+chmod +x "$K/kubectl-w"
+cp "$K/doc.md" "$K/doc-nodes.md"
+printf '# doc\n\n<!-- auto:charges début -->\n| Workload | Kind | Node |\n|---|---|---|\n| `web/restarting` | Deployment | `luna` |\n| `web/gone` | Deployment | `bob` |\n<!-- auto:charges fin sha256=000000000000 -->\n' > "$K/doc.md"
+out=$(TK --k8s-cmd "$K/kubectl-dead" --write 2>&1)
+has "charges: cluster unreachable, table kept" "$out" "charges: unchanged (cluster unreachable, table kept)"
+out=$(TK --k8s-cmd "$K/kubectl-w" --write 2>&1)
+has "charges: regenerated, a deleted workload removed" "$out" "removed: web/gone"
+has "charges: a workload with no running pod is said" "$out" "web/restarting: no running pod"
+d=$(cat "$K/doc.md")
+has "charges: a Deployment's node, through its ReplicaSet; a failed pod does not count" "$d" '| `logging/loki` | Deployment | `vega` |'
+has "charges: two replicas, two nodes" "$d" '| `cloudflared/cloudflared` | Deployment | `bob`, `stella` |'
+has "charges: a StatefulSet" "$d" '| `argocd/ctl` | StatefulSet | `bob` |'
+has "charges: a DaemonSet is a count" "$d" '| `logging/alloy` | DaemonSet | 10 nodes |'
+has "charges: scaled to zero" "$d" '| `web/off` | Deployment | none (0 replicas) |'
+has "charges: no running pod, the last known node is kept" "$d" '| `web/restarting` | Deployment | `luna` |'
+nhas "charges: klipper-lb left out" "$d" "svclb"
+is "charges: nothing for the night to judge in the block" "$(python3 -I "$N/claims.py" "$K/doc.md" 1 99 "$K/c.json" >/dev/null; grep -c loki "$K/c.json")" 0
+mv "$K/doc-nodes.md" "$K/doc.md"
+
+echo "== a table cell keeps its row and column in the queue (2026-12-22)"
+printf '| Namespace | Workload | Node |\n|---|---|---|\n| `logging` | Loki | bob |\n| `logging` | Alloy | bob |\n| `kuma` | Uptime Kuma | aws |\n' > "$K/cell.md"
+python3 -I "$N/claims.py" "$K/cell.md" 1 99 "$K/cell.json" >/dev/null
+seen=$(python3 -c 'import json,sys; [print(a["seen"]) for a in json.load(open(sys.argv[1]))]' "$K/cell.json")
+has "a 1st column shared by two rows: the 2nd names the row too" "$seen" '[tableau, ligne Namespace = `logging`, Workload = Loki] Node : bob'
+has "a 1st column of its own is enough" "$seen" '[tableau, ligne Namespace = `kuma`] Node : aws'
+python3 - "$K/cell.json" "$K/cell-v.json" <<'PY'
+import json, sys
+json.dump({str(a["num"]): {"status": "contradicted", "note": "n"} for a in json.load(open(sys.argv[1])) if a["text"] == "bob"}, open(sys.argv[2], "w"))
+PY
+rm -f "$K/cell-q.md"
+is "two rows with the same value are two entries" "$(python3 -I "$N/triage.py" uncertain "$K/cell.json" "$K/cell-v.json" "$K/p2" "$K/cell-q.md" A doc.md)" 2
+has "the queue shows the row and the column" "$(cat "$K/cell-q.md")" '- Affirmation : « [tableau, ligne Namespace = `logging`, Workload = Loki] Node : bob »'
+
 echo "== placement.py: where the VMs are tonight (2026-12-13)"
 P="$T/place"; mkdir -p "$P/nixos/hosts/hA" "$P/nixos/hosts/hB" "$P/nixos/hosts/pi"
 echo '{ labo.vmHost.enable = true; }' > "$P/nixos/hosts/hA/configuration.nix"

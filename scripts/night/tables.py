@@ -31,6 +31,11 @@ bmc — the out-of-band controllers:
 noeuds — the k3s nodes, as the cluster sees them (--k8s-cmd kubectl):
   role, taints, `gpu` label, address, architecture, kubelet version; where it
   lives comes from fleet.json (--placement for a movable VM). With no answer from the cluster, the table is kept as is.
+charges — the workloads and the node each one runs on tonight (--k8s-cmd kubectl):
+  one row per Deployment, StatefulSet and DaemonSet, `namespace/name`. Left out: the
+  klipper-lb DaemonSets (`svclb-*`, one per LoadBalancer Service, a hash in the name)
+  and Jobs. A workload with no running pod keeps its last known node. WHY one is
+  pinned is prose, in the hand-written table below the block.
 baie-murale, baie-roulante, hors-baie, hors-site — the physical layout, from fleet.json:
   one row per device whose `location` is wall-rack, rolling-rack, not-racked or
   off-site, VMs and BMCs left out (they live inside a machine that has a row).
@@ -73,6 +78,7 @@ STARTS = {
     "hotes": "<!-- auto:hotes début : généré chaque nuit par nixos-iac scripts/nuit/tableaux.py — ne pas éditer à la main, la prose va dans « Hosts in detail » -->",
     "lan": "<!-- auto:lan début : généré chaque nuit par nixos-iac scripts/nuit/tableaux.py — ne pas éditer à la main, la prose va dans « LAN clients in detail » -->",
     "noeuds": "<!-- auto:noeuds début : généré chaque nuit par nixos-iac scripts/nuit/tableaux.py — ne pas éditer à la main, la prose va dans « Nodes in detail » -->",
+    "charges": "<!-- auto:charges début : généré chaque nuit par nixos-iac scripts/night/tables.py depuis le cluster — ne pas éditer à la main, les contraintes de placement vont dans le tableau « Pinned? » -->",
     "bmc": "<!-- auto:bmc début : généré chaque nuit par nixos-iac scripts/nuit/tableaux.py — ne pas éditer à la main, la prose va dans « BMCs in detail » -->",
     "cronicle": "<!-- auto:cronicle début : généré chaque nuit par nixos-iac scripts/nuit/tableaux.py depuis k3s-iac cronicle/evenements/ — ne pas éditer à la main, changer l'événement dans k3s-iac -->",
     "baie-murale": "<!-- auto:baie-murale début : généré chaque nuit par nixos-iac scripts/night/tables.py depuis labo fleet.json — ne pas éditer à la main, changer fleet.json -->",
@@ -84,6 +90,7 @@ HEADERS = {
     "hotes": ["Host", "VLAN 10", "VLAN 50", "IPv6", "Machine", "OS"],
     "bmc": ["BMC", "VLAN 10", "Board", "Web UI"],
     "noeuds": ["Node", "Role", "Taints", "`gpu` label", "Where", "Address", "Arch", "k3s"],
+    "charges": ["Workload", "Kind", "Node"],
     "lan": ["Host", "IP", "MAC"],
     "cronicle": ["Event", "Category", "When", "Runs", "Then", "Kuma"],
     "baie-murale": ["Device", "Order", "Class", "Model", "Detail", "UPS"],
@@ -412,11 +419,11 @@ def gen_lan(src, before, os_cmd):
     return [l for _, l in sorted(rows)], notes, "reservations"
 
 
-def k8s_nodes(cmd):
-    """The nodes as the cluster sees them (`kubectl get nodes -o json`), or None
-    if the cluster does not answer: the table is then kept as is."""
+def k8s_get(cmd, *what):
+    """The items of `kubectl get <what> -o json`, or None if the cluster does
+    not answer: the table is then kept as is."""
     try:
-        r = subprocess.run([cmd, "get", "nodes", "-o", "json"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([cmd, "get", *what, "-o", "json"], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             return None
         return json.loads(r.stdout)["items"]
@@ -457,6 +464,46 @@ def gen_nodes(src, before, os_cmd):
         rows.append([f"`{name}`", role, taints, gpu, where, addr, lab.get("kubernetes.io/arch", "—"),
                      st.get("nodeInfo", {}).get("kubeletVersion", "—")])
     return rows, [], "nodes"
+
+
+def gen_workloads(src, before, os_cmd):
+    """One row per Deployment, StatefulSet and DaemonSet, with the node(s) of its
+    running pods. A pod names its owner; a Deployment's is a ReplicaSet, whose
+    name is the Deployment's plus the pod-template-hash."""
+    items = src.get("workloads")
+    if items is None:
+        return None, ["cluster unreachable, table kept"], "workloads"
+    nodes = {}
+    for p in items:
+        if p["kind"] != "Pod" or p.get("status", {}).get("phase") != "Running" or p["metadata"].get("deletionTimestamp"):
+            continue
+        m = p["metadata"]
+        node = p.get("spec", {}).get("nodeName")
+        for o in m.get("ownerReferences") or []:
+            kind, name = o["kind"], o["name"]
+            if kind == "ReplicaSet":
+                kind, name = "Deployment", name.removesuffix("-" + (m.get("labels") or {}).get("pod-template-hash", ""))
+            if node:
+                nodes.setdefault((kind, m["namespace"], name), []).append(node)
+    rows, notes = [], []
+    for w in sorted((i for i in items if i["kind"] in ("Deployment", "StatefulSet", "DaemonSet")),
+                    key=lambda i: (i["metadata"]["namespace"], i["metadata"]["name"])):
+        kind, ns, name = w["kind"], w["metadata"]["namespace"], w["metadata"]["name"]
+        if kind == "DaemonSet" and name.startswith("svclb-"):
+            continue
+        full, on = f"{ns}/{name}", nodes.get((kind, ns, name), [])
+        if kind == "DaemonSet":
+            n = w.get("status", {}).get("desiredNumberScheduled", 0)
+            where = f"{n} node{'' if n == 1 else 's'}"
+        elif w.get("spec", {}).get("replicas", 1) == 0:
+            where = "none (0 replicas)"
+        elif on:
+            where = ", ".join(f"`{x}`" + (f" ×{on.count(x)}" if on.count(x) > 1 else "") for x in sorted(set(on)))
+        else:
+            where = before.get(full, {}).get("Node") or "—"
+            notes.append(f"{full}: no running pod")
+        rows.append([f"`{full}`", kind, where])
+    return rows, notes, "workloads"
 
 
 ESCAPES = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": "\v", "f": "\f",
@@ -680,6 +727,7 @@ def gen_layout(block):
 
 
 GENERATORS = {"hotes": gen_hosts, "bmc": gen_bmc, "lan": gen_lan, "noeuds": gen_nodes,
+              "charges": gen_workloads,
               "cronicle": gen_cronicle, **{b: gen_layout(b) for b in LOCATIONS}}
 
 
@@ -691,7 +739,7 @@ def main():
     ap.add_argument("--nixos")
     ap.add_argument("--fleet")
     ap.add_argument("--os-cmd")
-    ap.add_argument("--k8s-cmd", help="kubectl: without it, the nodes table is kept")
+    ap.add_argument("--k8s-cmd", help="kubectl: without it, the nodes and workloads tables are kept")
     ap.add_argument("--pins", help="nixos-iac pins.nix: the auto:k3s inline value")
     ap.add_argument("--cronicle", help="k3s-iac cronicle/evenements: without it, the auto:cronicle table is kept")
     ap.add_argument("--placement", help="placement.py's output: where the movable VMs run tonight")
@@ -745,7 +793,9 @@ def main():
                 return 1
         src = {"dns": dns(a.dns), "lease": dhcp_lan(a.dhcp), "kea": kea_lan(a.dhcp), "nixos": nixos_hosts(a.nixos),
                "fleet": {d["name"]: d for d in json.load(open(a.fleet))["devices"]},
-               "k8s": k8s_nodes(a.k8s_cmd) if a.k8s_cmd and "noeuds" in present else None,
+               "k8s": k8s_get(a.k8s_cmd, "nodes") if a.k8s_cmd and "noeuds" in present else None,
+               "workloads": k8s_get(a.k8s_cmd, "deployments,statefulsets,daemonsets,pods", "-A")
+               if a.k8s_cmd and "charges" in present else None,
                "cronicle": None}
         if a.cronicle and "cronicle" in present:
             try:

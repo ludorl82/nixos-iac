@@ -23,7 +23,9 @@ changed by itself, and refuses any file outside those named below.
 `labo/nuit/incertitudes.md` is the queue. Each entry starts with `## ` and gives
 the claim (`- Affirmation :`), the verdict of qwen4 (the night's local model,
 `- Verdict de qwen4 :`), its proof (`- Preuve citée :`), and the reason the night
-wrote nothing (`- Pas écrit parce que :`). Handle **at most {max} entries, oldest
+wrote nothing (`- Pas écrit parce que :`). A claim that starts with « [tableau,
+ligne <row>] <column> : » is ONE CELL of a table: the brackets and the column name
+say where it stands, only what follows is the document's text. Handle **at most {max} entries, oldest
 first** (the order of the file).
 
 For each entry, check in the repos. **The code is the authority, not the
