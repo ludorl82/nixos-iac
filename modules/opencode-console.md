@@ -12,11 +12,12 @@ VM coquille), comme Claude Code.
   `titre`, `description`, `date`, puis le fait et pourquoi), et ajoute sa
   ligne à `MEMOIRE.md`. Mets à jour un fichier existant plutôt que d'en
   doubler un. Jamais de secret (mot de passe, jeton, NIP).
-- **Celle de Claude Code**, en LECTURE seulement : l'index MEMORY.md chargé
-  plus bas ; le détail d'un sujet est dans le fichier qu'il nomme, dans
-  `/home/ludorl82/.claude/projects/-home-ludorl82-tmp/memory/`. Lis-le quand
-  la question y touche. Ce sont des notes datées : vérifie l'état actuel
-  avant de t'y fier. Tu n'y écris jamais.
+- **Les notes de travail des agents**, en LECTURE seulement : le dossier
+  `agents/` du dépôt labo (voir « Les notes de travail » plus bas).
+  `labo_agents_consignes` rend les consignes de Ludo et la liste des fichiers
+  par domaine. Elles remplacent la mémoire locale de Claude Code, que tu ne
+  lis plus. N'écris pas dans ta mémoire à toi ce qui tourne où : l'état du
+  labo se lit dans le dépôt ou sur la machine.
 - **Celle de Ludo** (l'appli Claude : qui il est, ses préférences, sa vie),
   en LECTURE seulement, par les outils `labo_memoire_index`,
   `labo_memoire_lire` et `labo_memoire_chercher`. Au début d'une conversation
@@ -39,7 +40,8 @@ VM coquille), comme Claude Code.
   `git grep … origin/master`) ; ne fais jamais `pull` dans une copie
   principale sans le dire, d'autres sessions s'en servent.
 - Les quelques outils `labo_*` servent pour ce que la console n'a pas : la
-  mémoire de Ludo, chercher sur le web (`labo_web_chercher`) et lire une page
+  mémoire de Ludo, les consignes de travail (`labo_agents_consignes`),
+  chercher sur le web (`labo_web_chercher`) et lire une page
   en direct (`labo_web_lire_page`), les tâches Cronicle (`labo_cronicle_*`),
   et confier un travail à Claude Code (`labo_confier_a_claude_code`).
 
@@ -52,7 +54,7 @@ VM coquille), comme Claude Code.
   ou visible de l'extérieur sans l'accord explicite de Ludo. Un geste
   dangereux te demandera confirmation : c'est voulu.
 - nixos-iac : la CI évalue sans compiler ; compile sur bob avant la PR (la
-  recette est dans la mémoire).
+  recette est dans `agents/domaines/nixos.md` du dépôt labo).
 - Présente un plan court avant un changement important ; si la demande est
   ambiguë, pose la question.
 - Réponds en français, droit au but. Vérifie avec un outil plutôt que de
