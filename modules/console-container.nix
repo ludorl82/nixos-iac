@@ -70,13 +70,14 @@ let
   # runs on qwen4 at home now and nothing goes to Alibaba any more: the session
   # is retired (Ludo, 2026-12-09) and console-qwen-session closes it.
   # Ludo's OWN OpenCode in the console (2026-12-07): plain `opencode` talks to
-  # qwen4 on bob: 192k per request since 2026-12-21 (two slots), 384k from
+  # qwen4 on bob: 160k per request since 2026-12-23 (three slots, -c 491520
+  # -np 3: each request gets 163840), 192k from 2026-12-21 (two slots), 384k from
   # 2026-12-18 (Q6 weights, four cards), 256k from the move to llama-server
   # (2026-12-1x), 128k before. The GLOBAL config, so it is the default
   # anywhere in the console.
   #
-  # The 192k is the SERVER's: llama-server is started with -c 393216 and two
-  # slots (-np 2, hosts/bob/configuration.nix), so each request gets 196608;
+  # The 160k is the SERVER's: llama-server is started with -c 491520 and three
+  # slots (-np 3, hosts/bob/configuration.nix), so each request gets 163840;
   # /v1 takes no context size. `limit.context` tells OpenCode when to compact;
   # it must match the slot, or a long session overflows it instead of
   # compacting.
@@ -92,10 +93,10 @@ let
       # bob's firewall opens 11434 to the LAN (hosts/bob/configuration.nix).
       options.baseURL = "http://bob.tptpt.in:11434/v1";
       models.qwen4 = {
-        name = "Qwen4-35B-A3B (192k, bob)";
+        name = "Qwen4-35B-A3B (160k, bob)";
         tool_call = true;
         reasoning = true;
-        limit = { context = 196608; output = 32768; };
+        limit = { context = 163840; output = 32768; };
       };
     };
     model = "bob/qwen4";

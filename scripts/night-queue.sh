@@ -136,7 +136,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
      "options": {"baseURL": url, "apiKey": "local"},
      # reasoning: llama-server's default (no reasoningEffort "none" here)
      "models": {"qwen4": {"name": "qwen4", "temperature": True, "reasoning": True, "tool_call": True,
-                          "limit": {"context": 196608, "output": 32768}}}}},
+                          "limit": {"context": 163840, "output": 32768}}}}},
   "model": "bob/qwen4", "tools": {t: False for t in off}, "default_agent": "queue",
   "agent": {"queue": {"mode": "primary", "description": "the night queue", "steps": steps, "prompt": prompt,
             "permission": {"*": "deny", "doom_loop": "deny", "read": "allow", "grep": "allow",
