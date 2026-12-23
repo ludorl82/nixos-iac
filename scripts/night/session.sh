@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # session.sh <label> <view> <doc> <words.txt> <state-dir>
 #
-# ONE night reconciliation session on LOCAL qwen4 (bob's llama-server, 192k),
+# ONE night reconciliation session on LOCAL qwen4 (bob's llama-server, 240k),
 # guided OpenCode harness. Called by docs-and-drawings.sh (reconcile_doc)
 # when DIAGRAM_AUTHOR=local, the default; see scripts/night/README.md for the why.
 #
@@ -154,7 +154,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
   "provider": {"bob": {"npm": "@ai-sdk/openai-compatible", "name": "bob's llama.cpp",
      "options": {"baseURL": base, "apiKey": "local"},
      "models": {model: {"name": model, "temperature": True, "reasoning": True, "tool_call": True,
-                        "limit": {"context": 163840, "output": 16384},
+                        "limit": {"context": 245760, "output": 16384},
                         "options": {"reasoningEffort": "none"}}}}},
   "model": f"bob/{model}",
   # The ONLY tools: those of night-mcp. `doom_loop: deny` stops a model that

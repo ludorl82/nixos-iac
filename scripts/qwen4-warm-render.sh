@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Gives bob the prompts qwen4's warm-up replays (hosts/bob: qwen4-warm).
 #
-# qwen4 has three slots, one per regular caller, and a caller's first request
-# after its prompt has left its slot pays for reading it again (10 to 15 s).
-# bob replays each caller's prompt into its slot; this script, on the console,
+# A caller's first request after its prompt has left llama-server's cache pays
+# for reading it again (10 to 15 s). bob replays each caller's prompt to keep
+# it there; this script, on the console,
 # is where those prompts come from, because the console is where they can be
 # produced exactly:
 #
-#   0-site.json      the site chat's system prompt, built by the Worker's own
+#   site.json        the site chat's system prompt, built by the Worker's own
 #                    buildSystem() (cloudflare-iac, origin's default branch)
 #                    from the grounding production publishes
-#   2-opencode.json  OpenCode's main request (system prompt and tools), taken
+#   opencode.json    OpenCode's main request (system prompt and tools), taken
 #                    from a real `opencode run` pointed at a recording stand-in
 #
-# (1-ha.json, Home Assistant's Bob, is not produced here yet.)
+# (Home Assistant's Bob has no body: bob asks Home Assistant itself.)
 #
 # A body is copied to bob only when it changed. Called at the end of
 # daily-bob-sync.sh, several times a day: the site's prompt changes with every
@@ -60,7 +60,7 @@ render_site() {
   else
     curl -fsS -m 30 -o "$grounding" "$GROUNDING_URL" || { log "no grounding"; return 1; }
   fi
-  node "$SCRIPT_DIR/qwen4-warm-render.mjs" site "$worker" "$grounding" >"$tmp/0-site.json" || { log "site prompt not rendered"; rm -f "$tmp/0-site.json"; return 1; }
+  node "$SCRIPT_DIR/qwen4-warm-render.mjs" site "$worker" "$grounding" >"$tmp/site.json" || { log "site prompt not rendered"; rm -f "$tmp/site.json"; return 1; }
 }
 
 render_opencode() {
@@ -81,7 +81,7 @@ render_opencode() {
   kill "$proxy" 2>/dev/null
   wait "$proxy" 2>/dev/null
   [ -s "$body" ] || { log "OpenCode sent no main request"; return 1; }
-  node "$SCRIPT_DIR/qwen4-warm-render.mjs" opencode "$body" >"$tmp/2-opencode.json" || { log "OpenCode prompt not rendered"; rm -f "$tmp/2-opencode.json"; return 1; }
+  node "$SCRIPT_DIR/qwen4-warm-render.mjs" opencode "$body" >"$tmp/opencode.json" || { log "OpenCode prompt not rendered"; rm -f "$tmp/opencode.json"; return 1; }
 }
 
 publish() {
@@ -112,6 +112,6 @@ publish() {
 
 render_site
 render_opencode
-publish "$tmp/0-site.json"
-publish "$tmp/2-opencode.json"
+publish "$tmp/site.json"
+publish "$tmp/opencode.json"
 exit 0
