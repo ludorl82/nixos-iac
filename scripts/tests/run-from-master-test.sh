@@ -223,5 +223,12 @@ grep -q "SLOW end" "$ROOT/la.out" && ok "and A ran to its end too" || bad "and A
 ls -d "$LOGS"/slow-letters-A "$LOGS"/slow-letters-B >/dev/null 2>&1 \
   && ok "each with its own log directory" || bad "each with its own log directory"
 
+say "jobs that start on the same second all run (git's index.lock, 2026-12-22)"
+codes=""; pids=()
+for i in 1 2 3 4 5 6 7 8; do runj demo.sh "at-once-$i" > "$ROOT/once-$i.out" 2>&1 & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p"; codes+="$?"; done
+is "eight at once, no git failure" "$(grep -lE "index.lock|fatal:" "$ROOT"/once-*.out | wc -l)" "0"
+is "and all eight exit 0" "$codes" "00000000"
+
 printf '\n%d passed, %d failed\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

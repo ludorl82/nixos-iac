@@ -50,8 +50,14 @@ shift
 repo="${RUN_FROM_MASTER_REPO:-$HOME/.cache/nixos-iac}"
 remote="${RUN_FROM_MASTER_REMOTE:-git@github.com:ludorl82/nixos-iac.git}"
 
+# One job at a time in this clone: several start on the same minute (the pin
+# job runs every five), and git's own index.lock makes the second one die at
+# once (exit 128; the console snapshot of 2026-12-22 was lost to it).
+mkdir -p "$(dirname "$repo")"
+exec 9>"$repo.lock"
+flock -w 120 9 || { echo "run-from-master: another job has held $repo for two minutes" >&2; exit 1; }
+
 if [ ! -d "$repo/.git" ]; then
-  mkdir -p "$(dirname "$repo")"
   git clone -q "$remote" "$repo"
 fi
 # The URL, not the remote name. `fetch origin` would use whatever URL the
@@ -72,6 +78,9 @@ target="$repo/scripts/$name"
 echo "run-from-master: $name at $(git -C "$repo" rev-parse --short HEAD)"
 cmp -s "$0" "$repo/scripts/run-from-master.sh" \
   || echo "run-from-master: WARNING — this bootstrap differs from master, recopy it" >&2
+
+# Released before the job runs: it may take hours, and must not hold the next.
+exec 9>&-
 
 # Through job-runner.sh when master has it: the job runs detached, logs to
 # ~/.local/state/jobs/<job>/, and survives the ssh that started it. The
