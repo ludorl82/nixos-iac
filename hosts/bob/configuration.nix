@@ -637,7 +637,7 @@ in
     after = [ "llama-qwen4.service" ];
     # No condition on the bench's flag: with qwen4 stopped the run ends at the
     # health check, and it must still tell Kuma it is alive.
-    path = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.gnugrep config.systemd.package ];
+    path = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep config.systemd.package ];
     serviceConfig = {
       Type = "oneshot";
       RuntimeDirectory = "qwen4-warm";
@@ -654,15 +654,26 @@ in
       run=/run/qwen4-warm
 
       # Kuma monitor 106 « Préchauffage de qwen4 (bob) »: one push a run,
-      # whatever the run did. "down" only when a prompt could not be replayed;
+      # whatever the run did. "down" only when a prompt could not be replayed
+      # or is no longer renewed;
       # a stopped qwen4 (the bench) is not this monitor's business, monitor 5
       # watches it. The push URL carries the monitor's token: seeded out of
       # band as $dir/kuma-push-url (root, 0600). Missing file = no push = red
       # on absence, the loud direction.
       state=up
       note="rien à faire, personne n'a utilisé qwen4 depuis le dernier passage"
+      # The console renews both files every hour (qwen4-warm-render.sh): an
+      # old one is a prompt that may no longer be the caller's.
+      stale=
+      for name in site opencode; do
+        [ -n "$(find $dir/$name.json -mmin -180 2>/dev/null)" ] || stale="$stale $name"
+      done
       push() {
         [ -s $dir/kuma-push-url ] || return 0
+        if [ -n "$stale" ]; then
+          state=down
+          note="prompts pas régénérés par la console depuis 3 h :$stale ($note)"
+        fi
         curl -fsS -m 20 -G "$(cat $dir/kuma-push-url)" --data-urlencode "status=$state" --data-urlencode "msg=$note" >/dev/null \
           || echo "kuma push failed: $state $note"
       }

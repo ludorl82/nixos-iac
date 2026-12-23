@@ -370,6 +370,10 @@ in
       # daily job. Its own key, its own command (Secret
       # cronicle-ssh-pin-private, event "nixos-iac-private pin").
       ''command="/home/ludorl82/scripts/run-from-master.sh pin-private.sh",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN6vaikfKqLPUoWjdPobMMN+ojV/7jWq0obg5MCTFCt2 cronicle-pin-private''
+      # qwen4's prompts, every hour at :01 (2026-12-23): the site's and
+      # OpenCode's, for bob to keep read (hosts/bob, qwen4-warm). Secret
+      # cronicle-ssh-qwen4-warm, event « Prompts de qwen4 ».
+      ''command="/home/ludorl82/scripts/run-from-master.sh qwen4-warm-render.sh --strict",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICPzPzWO8zdhx1AUysNycNHJQ4IcrwG3xkN+zfgsvYSK cronicle-qwen4-warm''
       # Nightly console-home backup (the coquille/ S3 prefix resumes on this
       # VM). Dedicated keypair per (script, host) policy — Secret
       # cronicle-ssh-backup-coquille, event "Homelab Backup (coquille VM)".

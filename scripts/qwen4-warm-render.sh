@@ -15,12 +15,16 @@
 #
 # (Home Assistant's Bob has no body: bob asks Home Assistant itself.)
 #
-# A body is copied to bob only when it changed. Called at the end of
-# daily-bob-sync.sh, several times a day: the site's prompt changes with every
-# article, OpenCode's with the date it carries. It never fails its caller.
+# A body is copied to bob only when it changed; otherwise its date is renewed,
+# and bob's Kuma monitor 106 goes red when one is more than three hours old.
+# Every hour at :01 (Cronicle, « Prompts de qwen4 ») and at the end of
+# daily-bob-sync.sh: the site's prompt changes with every article and every
+# change of the Worker, OpenCode's at midnight with the date it carries.
+# It never fails its caller, unless asked to (--strict).
 #
 #   qwen4-warm-render.sh            # render, copy what changed
 #   qwen4-warm-render.sh --dry-run  # render, say what would be copied
+#   qwen4-warm-render.sh --strict   # exit 1 when a prompt was not renewed
 #
 # Test hooks: WARM_OUT writes the bodies to a directory instead of bob;
 # WARM_GROUNDING and WARM_WORKER read files instead of the site and the
@@ -39,8 +43,8 @@ PORT="${WARM_PORT:-18181}"
 # the cache stops matching there: render it from the directory Ludo's own
 # OpenCode window runs in.
 OPENCODE_DIR="${WARM_OPENCODE_DIR:-$HOME/tmp}"
-DRY=0
-[ "${1:-}" = "--dry-run" ] && DRY=1
+DRY=0 STRICT=0
+case "${1:-}" in --dry-run) DRY=1 ;; --strict) STRICT=1 ;; esac
 
 log() { printf '%s: %s\n' "$LOG_PREFIX" "$*" >&2; }
 
@@ -96,6 +100,8 @@ publish() {
   remote="$(ssh -n -o ConnectTimeout=8 -o BatchMode=yes "$BOB" "sha256sum '$DEST/$name' 2>/dev/null | cut -d' ' -f1")"
   if [ "$sum" = "$remote" ]; then
     log "$name unchanged"
+    [ "$DRY" = 1 ] && return 0
+    ssh -n -o ConnectTimeout=8 -o BatchMode=yes "$BOB" "touch '$DEST/$name'" || { log "$name: date not renewed"; return 1; }
     return 0
   fi
   if [ "$DRY" = 1 ]; then
@@ -107,11 +113,17 @@ publish() {
     log "$name copied ($(wc -c <"$f") bytes)"
   else
     log "$name not copied"
+    return 1
   fi
 }
 
-render_site
-render_opencode
-publish "$tmp/site.json"
-publish "$tmp/opencode.json"
+# The hourly run and the end of the night's chain share a port.
+exec 8>"${WARM_LOCK:-$HOME/.cache/qwen4-warm-render.lock}"
+flock -w 90 8 || { log "another run has not finished"; exit "$STRICT"; }
+rc=0
+render_site || rc=1
+render_opencode 8>&- || rc=1
+publish "$tmp/site.json" || rc=1
+publish "$tmp/opencode.json" || rc=1
+[ "$STRICT" = 1 ] && exit "$rc"
 exit 0
