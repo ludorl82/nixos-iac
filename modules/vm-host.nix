@@ -37,6 +37,10 @@ let
   # WD SN730 NVMe for their images the same evening (labo.vmHost.imagesLabel,
   # ~1.3 GB/s written), so all four are fast now; the field stays for the
   # next host that is not.
+  # `takesVms = false`: no peer sends a VM here, by hand, on a shutdown
+  # (vm-evacuate) or in the weekly updates. The host is left out of its peers'
+  # table, so vm-move refuses it before any copy. It can still send away the
+  # VMs it has.
   hosts = {
     bob = {
       address = "172.16.10.129";
@@ -44,6 +48,11 @@ let
       hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNryG7MFi9Tnuqrxw8hDfREj4lQ1F3DV9MeNVVJzUlM";
       moveKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKI2IeHP4NU28jqn2POOwwRdAlijyl2ufNxUSAXXFOMQ vm-move@bob";
       fastDisk = true;
+      # Its RAM is for qwen4 (Ludo, 2026-12-23): the prompt cache, and the
+      # 22 GB n-gram table, read from disk when the page cache has no room.
+      # The other three hold every movable VM, and still do with one of them
+      # down.
+      takesVms = false;
     };
     # stella until 2026-10-16 (same machine, same keys; the moveKey comment
     # still says vm-move@stella, it is only a label).
@@ -83,7 +92,8 @@ let
   # NVMe peer (vm-evacuate only; vm-move reads the first four).
   peerTable = pkgs.writeText "vm-move-peers"
     (lib.concatStrings (lib.mapAttrsToList (n: h:
-      "${n} ${h.address} ${h.uplink} ${config.labo.directLink.${n} or "-"} ${if h.fastDisk then "1" else "0"}\n") peers));
+      "${n} ${h.address} ${h.uplink} ${config.labo.directLink.${n} or "-"} ${if h.fastDisk then "1" else "0"}\n")
+      (lib.filterAttrs (_: h: h.takesVms or true) peers)));
 
   vmMove = pkgs.writeShellApplication {
     name = "vm-move";
