@@ -18,6 +18,13 @@
 #      publishes without a reading). Build failed: the PR stays a draft,
 #      nothing is merged, and Kuma goes down.
 #
+# Before step 2, a PR an earlier run left open is taken up again: its files
+# are put on today's dev, the build runs, and it is merged if it passes. A
+# guard can fail for a reason that has nothing to do with the test
+# (2026-12-23: #648 stayed a draft over an inventory entry fixed minutes
+# later). That counts as the night's test. Still failing: Kuma goes down, and
+# the next model gets its turn. To drop such a test, close its PR.
+#
 # No model writes anything in this chain: the pages are templates filled
 # with the bench's figures, and the model's answer is the thing measured.
 #
@@ -26,7 +33,8 @@
 # with read access to the bench's bucket, node.
 #
 # Kuma: the push URL is read from ~/.config/kuma-bob-essai-push. Up on every
-# clean end (« nothing new » included), down on a failure. No file, no push.
+# clean end (« nothing new » included), down on a failure and as long as an
+# earlier PR stays stuck. No file, no push.
 #
 #   ESSAI_PR=0     build and commit in the scratch clone, no push, no PR
 #   BANC_DIR=<dir> read a local copy of the bucket instead of S3 (tests)
@@ -57,15 +65,19 @@ fail() { echo "$P: $1"; kuma down "$2"; exit 1; }
 
 # « <night> ok|open », written once a PR exists. The night is the date twelve
 # hours ago, so that 23:00 and 04:00 are the same one. « open »: the PR is a
-# draft or could not be merged. Kuma went down for that, and a later pass must
-# not turn it green again: no heartbeat at all then.
+# draft or could not be merged. A later pass the same night tries that PR
+# again and builds no other test.
 STATE="${ESSAI_STATE:-$HOME/.local/state/bob-essai/last-night}"
 night=$(date -d '12 hours ago' +%F)
 read -r last_night last_result 2>/dev/null <"$STATE" || true
+retry_only=""
 if [ "${last_night:-}" = "$night" ] && [ "${ESSAI_FORCE:-0}" != 1 ]; then
-  echo "$P: tonight ($night) already has its test (${last_result:-?}), nothing to do"
-  [ "${last_result:-}" = ok ] && kuma up "déjà un essai cette nuit"
-  exit 0
+  if [ "${last_result:-}" != open ]; then
+    echo "$P: tonight ($night) already has its test (${last_result:-?}), nothing to do"
+    [ "${last_result:-}" = ok ] && kuma up "déjà un essai cette nuit"
+    exit 0
+  fi
+  retry_only=1
 fi
 # A state file that cannot be written must not stop a test: it only means a
 # second one tonight, and the log says so.
@@ -83,13 +95,100 @@ git clone -q --depth 1 --branch dev "$GH/labodeludo.dev.git" site 2>&1 \
 [ -f site/scripts/essai-from-banc.py ] \
   || fail "the site has no scripts/essai-from-banc.py" "le site n'a pas scripts/essai-from-banc.py"
 
+# only_own_files <id>: every path on stdin is one of that test's own files.
+only_own_files() {
+  local c
+  while IFS= read -r c; do
+    case "$c" in
+      "scripts/essais/$1.json"|"src/content/casts/essai-$1.md"|"src/content/casts-en/essai-$1.md") ;;
+      "public/casts/essai-$1.cast"|"public/casts/essai-$1-narrow.cast") ;;
+      "public/casts/essai-$1-en.cast"|"public/casts/essai-$1-en-narrow.cast") ;;
+      *) echo "$c"; return 1 ;;
+    esac
+  done
+}
+
+# The site's whole build: Astro, then every guard (leaks, prose, diagrams).
+# Sets $guards, empty when all passed. The steps stop at the first failure, so
+# the END of the log is the reason. Not a search for « error » or « refus »:
+# that reported the page la-verification-refuse-pour-vrai as the cause.
+run_guards() {
+  guards=""
+  ( cd site && npm ci --silent ) > "$scratch/npm.log" 2>&1 || guards+="npm ci failed; "
+  ( cd site && SHOW_LIVE_ARCH=1 SHOW_TMUX=1 npm run build ) > "$scratch/build.log" 2>&1 \
+    || guards+="build: $(grep -v -E '├─|└─|^[[:space:]]*$' "$scratch/build.log" | tail -n 4 | tr '\n' ' ' | tail -c 400); "
+  # The build may rewrite generated files; only the test's files are committed.
+  git -C site checkout -q -- . 2>/dev/null || true
+}
+
+merge_pr() { # <url> <head sha>
+  (cd site && gh pr merge "$1" --merge --delete-branch=false --match-head-commit "$2") > "$scratch/merge.log" 2>&1
+}
+
+# done_with <Kuma message>: a clean end, unless an earlier PR is still stuck.
+stuck=""
+done_with() {
+  [ -z "$stuck" ] || fail "still stuck: $stuck" "toujours bloqué : $stuck"
+  kuma up "$1"; exit 0
+}
+
+# retry_pr <url> <branch> <sha>: 0 when merged, 1 with $why when it stays open.
+retry_pr() {
+  local url=$1 branch=$2 sha=$3 rid=${2#essai/} files odd
+  case "$rid" in *[!a-z0-9._-]*|"") why="odd branch name"; return 1 ;; esac
+  git -C site fetch -q --depth 1 origin "refs/heads/$branch" 2>/dev/null \
+    && [ "$(git -C site rev-parse FETCH_HEAD)" = "$sha" ] || { why="cannot fetch its head"; return 1; }
+  files=$(cd site && gh pr view "$url" --json files --jq '.files[].path') && [ -n "$files" ] \
+    || { why="cannot list its files"; return 1; }
+  odd=$(only_own_files "$rid" <<<"$files") || { why="file not allowed: $odd"; return 1; }
+  # Its files on today's dev: what the merge would give.
+  # shellcheck disable=SC2086
+  git -C site checkout -q "$sha" -- $files 2>/dev/null || { why="cannot take its files"; return 1; }
+  run_guards
+  git -C site reset -q --hard && git -C site clean -fdq
+  [ -z "$guards" ] || { why="$guards"; return 1; }
+  (cd site && gh pr ready "$url") > "$scratch/ready.log" 2>&1 \
+    || { why="cannot leave draft: $(tail -c 200 "$scratch/ready.log" | tr '\n' ' ')"; return 1; }
+  merge_pr "$url" "$sha" || { why="cannot merge: $(tail -c 200 "$scratch/merge.log" | tr '\n' ' ')"; return 1; }
+}
+
+# The PRs of this chain still open, oldest first. A draft whose body does not
+# start with the failed-guards notice was set aside by a person: left alone.
+if [ "$PR" = 1 ]; then
+  open_prs=$(cd site && gh pr list --state open --base dev --limit 100 \
+      --json number,url,headRefName,headRefOid,isDraft,isCrossRepository,body --jq '
+      sort_by(.number)[]
+      | select(.isCrossRepository | not)
+      | select(.headRefName | startswith("essai/"))
+      | select(.body | contains("A test built from the bench, untouched:"))
+      | select((.isDraft | not) or (.body | startswith("> **Site guards failed**")))
+      | "\(.url) \(.headRefName) \(.headRefOid)"') \
+    || fail "cannot list the open PRs" "liste des PR ouvertes impossible"
+  while read -r url branch sha; do
+    [ -n "$url" ] || continue
+    echo "$P: trying again $url ($branch)"
+    if retry_pr "$url" "$branch" "$sha" </dev/null; then
+      echo "$P: merged to dev"
+      remember ok
+      kuma up "essai ${branch#essai/} repris et fusionné dans dev : $url"
+      exit 0
+    fi
+    echo "$P: still open: $why"
+    stuck+="${stuck:+, }$url"
+  done <<<"$open_prs"
+fi
+if [ -n "$retry_only" ]; then
+  echo "$P: tonight ($night) already has its test, no other one"
+  done_with "déjà un essai cette nuit"
+fi
+
 # One model per line: `<id>` or `<id> --quant <QUANT>`.
 list=$(cd site && python3 scripts/essai-from-banc.py "${SRC[@]}" --list 2> "$scratch/list.err") \
   || fail "cannot list the candidates: $(tail -c 300 "$scratch/list.err" | tr '\n' ' ')" \
           "liste des candidats impossible (bucket du banc illisible ?)"
 total=$(grep -c . <<<"$list" || true)
 if [ "$total" -eq 0 ]; then
-  echo "$P: no model waiting for a test"; kuma up "rien de neuf"; exit 0
+  echo "$P: no model waiting for a test"; done_with "rien de neuf"
 fi
 
 # The first whose branch does not exist yet: an open PR from an earlier
@@ -110,7 +209,7 @@ while IFS= read -r line; do
   choice="$line"; id="$slug"; break
 done <<<"$list"
 if [ -z "$choice" ]; then
-  echo "$P: $total waiting, each with a branch already"; kuma up "$total en attente, PR déjà ouvertes"; exit 0
+  echo "$P: $total waiting, each with a branch already"; done_with "$total en attente, branches déjà créées"
 fi
 echo "$P: $total waiting; tonight: $choice"
 
@@ -124,22 +223,10 @@ cat "$scratch/build-essai.log"
 # Only the test's own eight files may have appeared.
 changes=$(git -C site status --porcelain -uall | sed 's/^...//')
 [ -n "$changes" ] || fail "nothing was written for $id" "rien d'écrit pour $id"
-for c in $changes; do
-  case "$c" in
-    "scripts/essais/$id.json"|"src/content/casts/essai-$id.md"|"src/content/casts-en/essai-$id.md") ;;
-    "public/casts/essai-$id.cast"|"public/casts/essai-$id-narrow.cast") ;;
-    "public/casts/essai-$id-en.cast"|"public/casts/essai-$id-en-narrow.cast") ;;
-    *) fail "file not allowed: $c — nothing published" "fichier hors permis : $c — rien n'est publié" ;;
-  esac
-done
+odd=$(only_own_files "$id" <<<"$changes") \
+  || fail "file not allowed: $odd — nothing published" "fichier hors permis : $odd — rien n'est publié"
 
-# The site's whole build: Astro, then every guard (leaks, prose, diagrams).
-guards=""
-( cd site && npm ci --silent ) > "$scratch/npm.log" 2>&1 || guards+="npm ci failed; "
-( cd site && SHOW_LIVE_ARCH=1 SHOW_TMUX=1 npm run build ) > "$scratch/build.log" 2>&1 \
-  || guards+="build: $(grep -m3 -i -E 'error|refus|fuite' "$scratch/build.log" | tr '\n' ' ' | cut -c1-400); "
-# The build may rewrite generated files; only the test's files are committed.
-git -C site checkout -q -- . 2>/dev/null || true
+run_guards
 
 summary=$(grep -m1 "^scripts/essais/" "$scratch/build-essai.log" || true)
 title="Test: $id, from the bench"
@@ -178,10 +265,10 @@ if [ -n "$guards" ]; then
 fi
 # The build passed and only the test's own files are in the PR: merge it to
 # dev. Publishing to main is daily-bob-sync.sh's decision, not this script's.
-if (cd site && gh pr merge "$url" --merge --delete-branch=false) > "$scratch/merge.log" 2>&1; then
+if merge_pr "$url" "$(git -C site rev-parse HEAD)"; then
   echo "$P: merged to dev"
   remember ok
-  kuma up "essai $id fusionné dans dev : $url"
+  done_with "essai $id fusionné dans dev : $url"
 else
   fail "cannot merge $url: $(tail -c 200 "$scratch/merge.log" | tr '\n' ' ')" "PR ouverte mais pas fusionnée : $url"
 fi
