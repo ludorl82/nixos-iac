@@ -39,6 +39,7 @@ jobs:
           - topology-current-test.sh
           - pin-file-private-test.sh
           - bob-suggestions-digest-test.sh
+          - qwen4-warm-render-test.sh
     steps:
       - uses: actions/checkout@v4
       - name: git identity for fixtures

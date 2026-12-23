@@ -571,6 +571,130 @@ in
     '';
   };
 
+  # qwen4-warm: keeps each regular caller's prompt read in its own slot, so
+  # its first request does not pay for reading it (10 to 15 s; 2 s once read).
+  # Slot 0 the site's chat, 1 Home Assistant's Bob, 2 OpenCode: llama-server
+  # picks a slot by how much of the prompt it already holds, so each caller
+  # comes back to its own without being told.
+  #
+  # The prompts are request bodies in /var/lib/qwen4-warm, named
+  # <slot>-<caller>.json and put there by the console
+  # (scripts/qwen4-warm-render.sh), each pinned to its slot (`id_slot`) and
+  # asking for one token.
+  #
+  # It writes to a slot ONLY when that slot has lost its prompt, because
+  # replaying a prompt into a slot throws away the conversation that follows
+  # it there: done blindly every two minutes, it would make a long OpenCode
+  # session read 100 000 tokens again. A slot has lost its prompt when
+  #   - llama-server started since the last replay (boot, switch, the bench's
+  #     `reprise`): every slot is empty;
+  #   - the server's journal shows a request that reused less of the slot
+  #     than the prompt is long: someone else's prompt took its place;
+  #   - the body file changed (a new article, OpenCode's date).
+  # And even then it waits until the slot has been quiet for five minutes and
+  # is not working. State in /run, so a reboot starts clean.
+  systemd.tmpfiles.rules = [ "d /var/lib/qwen4-warm 0755 ludorl82 users -" ];
+  systemd.services.qwen4-warm = {
+    description = "qwen4: replay each caller's prompt into its slot when the slot lost it";
+    after = [ "llama-qwen4.service" ];
+    unitConfig.ConditionPathExists = "!${bancFlag}";
+    path = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.gawk pkgs.findutils config.systemd.package ];
+    serviceConfig = {
+      Type = "oneshot";
+      RuntimeDirectory = "qwen4-warm";
+      RuntimeDirectoryPreserve = "yes";
+      TimeoutStartSec = "10min";
+    };
+    script = ''
+      # Not -e (NixOS sets it): journalctl with nothing to show, or jq on a
+      # reply that is not JSON, must not end the run before the slots.
+      set +e
+      set -u
+      url=http://127.0.0.1:11434
+      dir=/var/lib/qwen4-warm
+      run=/run/qwen4-warm
+      [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' $url/health)" = 200 ] || exit 0
+
+      # A new start of the server: every slot is empty.
+      start=$(systemctl show llama-qwen4 -p ActiveEnterTimestampMonotonic --value)
+      if [ "$start" != "$(cat $run/start 2>/dev/null)" ]; then
+        rm -f $run/*.sum $run/*.used $run/*.tokens $run/seen
+        echo "$start" > $run/start
+        echo "llama-qwen4 started: every slot is to be filled"
+      fi
+
+      # What the server did since the last look, read from its journal. For
+      # each request that was not ours: which slot it used, and how many of
+      # the slot's tokens it REUSED (tokens in the slot afterwards, minus the
+      # tokens it had to process). A caller whose prompt starts with the
+      # slot's own prompt reuses all of it; anything that reuses less has
+      # replaced it, whatever way the server chose the slot (a short prompt
+      # is « similar » to any slot through the template's first tokens).
+      # Our own requests are the ones « selected slot by id ».
+      now=$(date +%s)
+      since=$(cat $run/seen 2>/dev/null || echo $((now - 180)))
+      echo "$now" > $run/seen
+      journalctl -u llama-qwen4 -o cat --no-pager --since "@$since" 2>/dev/null | awk '
+        /slot +select: id/ { id = $0; sub(/.*select: id +/, "", id); sub(/ .*/, "", id); mine[id] = ($0 ~ /selected slot by id/) }
+        /launch_slot_: id/ { id = $0; sub(/.*launch_slot_: id +/, "", id); sub(/ .*/, "", id)
+                             k = $0; sub(/.*task +/, "", k); sub(/ .*/, "", k); own[id "," k] = mine[id]; mine[id] = 0
+                             if (!own[id "," k]) print "used", id }
+        /print_timing: id .*total time =/ { id = $0; sub(/.*print_timing: id +/, "", id); sub(/ .*/, "", id)
+                             k = $0; sub(/.*task +/, "", k); sub(/ .*/, "", k)
+                             n = $0; sub(/.*\/ +/, "", n); sub(/ .*/, "", n); total[id "," k] = n }
+        /slot +release: id .*n_tokens =/ { id = $0; sub(/.*release: id +/, "", id); sub(/ .*/, "", id)
+                             k = $0; sub(/.*task +/, "", k); sub(/ .*/, "", k)
+                             n = $0; sub(/.*n_tokens = +/, "", n); sub(/[^0-9].*/, "", n)
+                             if (!own[id "," k] && ((id "," k) in total)) print "reused", id, n - total[id "," k] }
+      ' | while read -r what id n; do
+        case "$what" in
+          used) touch $run/$id.used ;;
+          reused)
+            had=$(cat $run/$id.tokens 2>/dev/null || echo 0)
+            if [ -e $run/$id.sum ] && [ "$n" -lt $((had - 64)) ]; then
+              echo "slot $id: a request reused $n of its $had tokens, its prompt is gone"
+              rm -f $run/$id.sum
+            fi ;;
+        esac
+      done
+
+      for f in $dir/[0-9]-*.json; do
+        [ -s "$f" ] || continue
+        name=$(basename "$f" .json)
+        id=''${name%%-*}
+        sum=$(sha256sum "$f" | cut -d' ' -f1)
+        [ "$sum" = "$(cat $run/$id.sum 2>/dev/null)" ] && continue
+        if [ -n "$(find $run/$id.used -mmin -5 2>/dev/null)" ]; then
+          echo "$name: slot $id was used in the last five minutes, later"
+          continue
+        fi
+        busy=$(curl -s -m 5 $url/slots | jq --argjson id "$id" '[.[] | select(.id == $id and .is_processing)] | length' 2>/dev/null)
+        if [ "$busy" != 0 ]; then
+          echo "$name: slot $id is working (or unreadable), later"
+          continue
+        fi
+        r=$(curl -s -m 240 -H 'content-type: application/json' --data-binary @"$f" $url/v1/chat/completions) || r=
+        n=$(printf '%s' "$r" | jq -r 'select(.timings) | .timings.cache_n + .timings.prompt_n' 2>/dev/null)
+        if [ -n "$n" ]; then
+          echo "$sum" > $run/$id.sum
+          echo "$n" > $run/$id.tokens
+          echo "$name: slot $id filled, $(printf '%s' "$r" | jq -r '"\(.timings.cache_n) tokens were there, \(.timings.prompt_n) read in \(.timings.prompt_ms | floor) ms"')"
+        else
+          echo "$name: slot $id not filled: $(printf '%s' "$r" | head -c 200)"
+        fi
+      done
+      exit 0
+    '';
+  };
+  systemd.timers.qwen4-warm = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "3min";
+      OnUnitInactiveSec = "2min";
+      AccuracySec = "10s";
+    };
+  };
+
   # 11434 = the chat model, dialled over the LAN (the console's scripts, the
   # night's OpenCode, labo-mcp's maison_camera) and — through the tunnel
   # rather than here — by the site's Workers. Same port as Ollama had, so no
