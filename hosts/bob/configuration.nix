@@ -443,6 +443,12 @@ in
   #                  this model and is a net LOSS (draft 2: 59.8 tok/s, draft
   #                  3: 53, none: 66.7). Ollama's MTP 2 did help (~77 at
   #                  128k); retry when llama.cpp's improves.
+  #   -np 3          THREE slots of 160k each since 2026-12-23 (Ludo): one per
+  #                  regular caller (the site's chat, Home Assistant's Bob,
+  #                  OpenCode), so no caller's prompt evicts another's from
+  #                  its slot; -c 491520 = 3 x 163840. Every caller's limit
+  #                  follows (console-container, night/session.sh,
+  #                  night-queue.sh, docs-and-drawings.sh). Before that:
   #   -np 2          TWO slots of 192k each (Ludo, 2026-12-21): -c is split
   #                  between the slots, so every caller's window is 196608
   #                  (the console's OpenCode in console-container, and
@@ -514,7 +520,7 @@ in
   };
 
   systemd.services.llama-qwen4 = {
-    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 2 x 192k, on :11434 (OpenAI API)";
+    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 3 x 160k, on :11434 (OpenAI API)";
     wantedBy = [ "multi-user.target" ];
     # The CDI generator `udevadm settle`s on the nvidia devices: without it,
     # a boot race can leave the server without its GPUs (the trap Ollama hit
@@ -543,7 +549,7 @@ in
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         -ngl 999 -ts 0.85,1,0.6,1.15 -fa on --jinja \
-        -c 393216 -np 2 -ctk q8_0 -ctv q8_0 \
+        -c 491520 -np 3 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
         --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \
