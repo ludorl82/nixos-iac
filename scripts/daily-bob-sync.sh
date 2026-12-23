@@ -886,6 +886,10 @@ for L in E F; do
 done
 for url in "${!url_status[@]}"; do kuma "${url_status[$url]}" "${url_msg[$url]}" "$url"; done
 
+# The visitors' suggestions, one digest a morning. Its own script, its own
+# gate (once a day, from 7 h), and it cannot fail this job: see its header.
+"$SCRIPT_DIR/bob-suggestions-digest.sh" || true
+
 if [ "$fail" = 1 ]; then
   exit 1
 fi
