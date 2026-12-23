@@ -890,6 +890,10 @@ for url in "${!url_status[@]}"; do kuma "${url_status[$url]}" "${url_msg[$url]}"
 # gate (once a day, from 7 h), and it cannot fail this job: see its header.
 "$SCRIPT_DIR/bob-suggestions-digest.sh" || true
 
+# The prompts qwen4's warm-up replays on bob: the site's changes with every
+# article this script publishes. Never fails this script.
+"$SCRIPT_DIR/qwen4-warm-render.sh" || true
+
 if [ "$fail" = 1 ]; then
   exit 1
 fi
