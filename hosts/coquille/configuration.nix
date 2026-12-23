@@ -89,7 +89,10 @@ let
         # glance. Existing names are passed in so it never reuses one.
         taken="$(tm list-windows -t claude -F '#{window_name}' | tr '\n' ' ')"
         wname="$(${claudeWindowName} $taken)"
-        if ! tm new-window -t "claude:$n" -n "$wname" -c /home/ludorl82/tmp \
+        # Claude Code's own directory (Ludo, 2026-12-23); the « console » tmux
+        # session stays in ~/tmp.
+        docker exec -u ludorl82 console mkdir -p /home/ludorl82/claude
+        if ! tm new-window -t "claude:$n" -n "$wname" -c /home/ludorl82/claude \
              "/home/ludorl82/.local/bin/claude --session-id $uuid --remote-control $wname"; then
           echo "failed to create window $wname"; exit 1
         fi

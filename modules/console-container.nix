@@ -174,7 +174,7 @@ let
       # 2026-12-07: an absolute path or "/abs/f*" did not block a write).
       edit = {
         "*" = "allow";
-        "**/.claude/projects/-home-ludorl82-tmp/memory/**" = "deny";
+        "**/.claude/projects/*/memory/**" = "deny";
         "**/git/ludorl82/labo/memoire/**" = "deny";
       };
       webfetch = "allow";
@@ -449,9 +449,9 @@ in
             bid="$(fixed_id "$name")"
             bcmd="/home/ludorl82/.local/bin/claude $(fixed_mode "$bid") --remote-control $name"
             if tm has-session -t claude 2>/dev/null; then
-              tm new-window -d -t "claude:$pos" -n "$name" -c /home/ludorl82/tmp "$bcmd"
+              tm new-window -d -t "claude:$pos" -n "$name" -c /home/ludorl82/claude "$bcmd"
             else
-              tm new-session -d -s claude -n "$name" -c /home/ludorl82/tmp "$bcmd"
+              tm new-session -d -s claude -n "$name" -c /home/ludorl82/claude "$bcmd"
               # base-index comes from the user's tmux.conf; do not rely on it.
               idx="$(tm display-message -p -t "claude:$name" '#{window_index}')"
               [ "$idx" = "$pos" ] || tm move-window -s "claude:$name" -t "claude:$pos"
@@ -460,6 +460,11 @@ in
             echo "ensured the $name window at $pos (session $bid)"
           }
           ensure_all_fixed() {
+            # Claude Code's own directory (Ludo, 2026-12-23), ~/tmp before.
+            # `--resume <id>` finds a conversation started in another
+            # directory, so the fixed windows keep theirs. A restored window
+            # reopens where the snapshot saw it.
+            ${docker} exec -u ludorl82 console mkdir -p /home/ludorl82/claude
             pos=0
             for f in $fixed; do pos=$((pos + 1)); ensure_fixed "$f" "$pos"; done
           }
@@ -486,7 +491,7 @@ in
               [ -n "$uuid" ] || continue
               # A fixed window was created above with its own stable id.
               case " $fixed " in *" $wname "*) continue ;; esac
-              [ -n "$wcwd" ] || wcwd=/home/ludorl82/tmp
+              [ -n "$wcwd" ] || wcwd=/home/ludorl82/claude
               # An OpenCode window (2026-12-22): reopened on its session when
               # OpenCode still has it, on a new one otherwise. The listing is
               # per project, hence the cd.
