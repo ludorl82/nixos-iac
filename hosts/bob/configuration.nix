@@ -453,9 +453,11 @@ in
   #                  overflowed its slot (165 350 tokens). Every caller's limit
   #                  follows (console-container, night/session.sh,
   #                  night-queue.sh, docs-and-drawings.sh).
-  #   --cache-ram    12 GiB of RAM for the prompts that left their slot (the
-  #                  default is 8): long night sessions, 2 to 3 GB each, were
-  #                  pushing the callers' prompts out. See qwen4-warm below.
+  #   --cache-ram    16 GiB of RAM for the prompts that left their slot (Ludo,
+  #                  2026-12-23; the default is 8): long night sessions, 2 to
+  #                  3.5 GB each, were pushing the callers' prompts out. Full,
+  #                  it leaves bob about 10 GB with one 16 GB VM on it, and no
+  #                  swap: a second such VM does not fit. See qwen4-warm below.
   #                  Before that, 2026-12-21:
   #   -np 2          TWO slots of 192k each (Ludo): -c is split
   #                  between the slots, so every caller's window is 196608
@@ -557,7 +559,7 @@ in
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         -ngl 999 -ts 0.85,1,0.6,1.15 -fa on --jinja \
-        -c 491520 -np 2 --cache-ram 12288 -ctk q8_0 -ctv q8_0 \
+        -c 491520 -np 2 --cache-ram 16384 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
         --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \
