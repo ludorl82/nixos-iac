@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.." || exit 1
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1 (got '$2', want '$3')"; fi; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export WARM_LOCK="$tmp/lock"
 
 printf 'export function buildSystem(g) { return "PERSONA " + g.persona + " " + "x".repeat(3000); }\n' >"$tmp/worker.mjs"
 printf '{"persona":"Bob"}' >"$tmp/grounding.json"
@@ -22,6 +23,20 @@ WARM_OUT="$tmp/out2" WARM_WORKER="$tmp/worker.mjs" WARM_GROUNDING="$tmp/groundin
 rc=$?
 ok "short prompt refused" "$(test -e "$tmp/out2/site.json" && echo yes || echo no)" no
 ok "never fails its caller" "$rc" 0
+WARM_OUT="$tmp/out2" WARM_WORKER="$tmp/worker.mjs" WARM_GROUNDING="$tmp/grounding.json" WARM_SKIP_OPENCODE=1 bash ./qwen4-warm-render.sh --strict 2>/dev/null
+rc=$?
+ok "--strict says a prompt was not rendered" "$rc" 1
+
+# A prompt that did not change has its date renewed on bob; one that did is copied.
+mkdir -p "$tmp/bin" "$tmp/bob"
+printf '#!/usr/bin/env bash\nfor c in "$@"; do :; done\nexec bash -c "$c"\n' >"$tmp/bin/ssh"; chmod +x "$tmp/bin/ssh"
+printf 'export function buildSystem(g) { return "PERSONA " + g.persona + " " + "x".repeat(3000); }\n' >"$tmp/worker.mjs"
+render() { PATH="$tmp/bin:$PATH" WARM_DEST="$tmp/bob" WARM_WORKER="$tmp/worker.mjs" WARM_GROUNDING="$tmp/grounding.json" WARM_SKIP_OPENCODE=1 bash ./qwen4-warm-render.sh --strict 2>&1; }
+render >/dev/null; ok "copied to bob" "$(test -s "$tmp/bob/site.json" && echo yes)" yes
+touch -d '5 hours ago' "$tmp/bob/site.json"
+out="$(render)"; rc=$?
+ok "unchanged" "$rc $out" "0 qwen4-warm-render: site.json unchanged"
+ok "and its date renewed" "$(find "$tmp/bob/site.json" -mmin -5 | wc -l)" 1
 
 # OpenCode: the main request keeps its system prompt and tools, loses the conversation.
 printf '%s' '{"model":"qwen4","max_tokens":32000,"stream":true,"stream_options":{"include_usage":true},"tool_choice":"auto","tools":[{"type":"function","function":{"name":"bash"}}],"messages":[{"role":"system","content":"You are opencode"},{"role":"user","content":"a long question"},{"role":"assistant","content":"an answer"}]}' >"$tmp/oc.json"
