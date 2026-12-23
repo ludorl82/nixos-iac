@@ -1071,7 +1071,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
   "provider": {"bob": {"npm": "@ai-sdk/openai-compatible", "name": "bob llama.cpp",
      "options": {"baseURL": base, "apiKey": "local"},
      "models": {model: {"name": model, "temperature": True, "reasoning": True, "tool_call": True,
-                        "limit": {"context": 245760, "output": 16384},
+                        "limit": {"context": 229376, "output": 16384},
                         "options": {"reasoningEffort": "none"}}}}},
   "model": f"bob/{model}",
   "tools": {t: False for t in ["webfetch", "websearch", "codesearch", "task", "todowrite", "todoread",
