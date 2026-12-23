@@ -783,6 +783,53 @@ in
     };
   };
 
+  # bob-relief-watch: the site's chat went to its relief model while qwen4 was
+  # running. Every probe was green that day (2026-12-23): qwen4, the relief
+  # model and the prompts were all fine, the Worker gave up on them. The Worker
+  # keeps when and why (cloudflare-iac bob-chat, /api/bob/relief); only bob
+  # knows whether qwen4 was running then, so the bench raises nothing.
+  # Pushes to the Kuma monitor whose URL is in
+  # /var/lib/qwen4-warm/kuma-relief-push-url (root, 0600, seeded out of band).
+  # The Worker unreadable: no push, and the monitor goes red on absence.
+  systemd.services.bob-relief-watch = {
+    description = "Tell Kuma when the site's chat left a running qwen4 for the relief model";
+    path = [ pkgs.curl pkgs.jq pkgs.coreutils config.systemd.package ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -u
+      url=$(cat /var/lib/qwen4-warm/kuma-relief-push-url)
+      events=$(curl -fsS -m 20 https://labodeludo.dev/api/bob/relief)
+      state=up
+      if systemctl is-active -q llama-qwen4; then
+        # Since the last hour, or a minute after qwen4 started: before that it
+        # was right to be elsewhere.
+        now=$(date +%s)
+        since=$(( $(date -d "$(systemctl show llama-qwen4 -p ActiveEnterTimestamp --value)" +%s) + 60 ))
+        [ "$since" -gt $((now - 3600)) ] || since=$((now - 3600))
+        read -r n why < <(printf '%s' "$events" | jq -r --argjson s "$since" '
+          [.events[] | select((.at | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) > $s)]
+          | "\(length) \([.[].why] | group_by(.) | map("\({slow: "trop lent", absent: "injoignable"}[.[0]] // "erreur") : \(length)") | join(", "))"')
+        note="aucune question à la relève depuis une heure"
+        if [ "$n" -gt 0 ]; then
+          state=down
+          note="le chat du site a quitté qwen4 $n fois depuis une heure alors qu'il roulait ($why)"
+        fi
+      else
+        note="qwen4 est arrêté (banc) : la relève est normale"
+      fi
+      echo "$state: $note"
+      curl -fsS -m 20 -G "$url" --data-urlencode "status=$state" --data-urlencode "msg=$note" >/dev/null
+    '';
+  };
+  systemd.timers.bob-relief-watch = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "5min";
+      OnUnitInactiveSec = "5min";
+      AccuracySec = "10s";
+    };
+  };
+
   # 11434 = the chat model, dialled over the LAN (the console's scripts, the
   # night's OpenCode, labo-mcp's maison_camera) and — through the tunnel
   # rather than here — by the site's Workers. Same port as Ollama had, so no
