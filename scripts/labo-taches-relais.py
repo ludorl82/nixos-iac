@@ -100,8 +100,10 @@ DOCKER = "docker"
 HOME = "/home/ludorl82"
 CLAUDE = f"{HOME}/.local/bin/claude"
 ETAT = f"{HOME}/.local/state/labo-taches"
-# Le transcript d'une session lancée dans ~/tmp, nommé par l'id qu'on lui fixe.
-TRANSCRIPTS = f"{HOME}/.claude/projects/-home-ludorl82-tmp"
+# Le dossier des sessions Claude Code (~/tmp jusqu'au 2026-12-23), et le
+# transcript d'une session lancée là, nommé par l'id qu'on lui fixe.
+DOSSIER = f"{HOME}/claude"
+TRANSCRIPTS = f"{HOME}/.claude/projects/-home-ludorl82-claude"
 ID = re.compile(r"^t\d{8}-\d{6}-[a-z0-9_-]{4}$")
 SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MANUELLE = re.compile(r"^s-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -367,7 +369,7 @@ FILTRE = r"""fromjson? | select(type == "object"
 
 
 def transcript(sid):
-    """Le fichier du transcript : ~/tmp d'abord, sinon un autre dossier de projet."""
+    """Le fichier du transcript : ~/claude d'abord, sinon un autre dossier de projet."""
     if not SID.fullmatch(sid or ""):
         return None
     if console("test", "-f", f"{TRANSCRIPTS}/{sid}.jsonl", verifie=False).returncode == 0:
@@ -752,8 +754,9 @@ def main():
             console("sh", "-c", f"umask 077; mkdir -p {ETAT} && cat > {fichier}", entree=consigne)
             # Jamais un numéro de fenêtre fixe, même si l'une d'elles manque.
             n = max(max(fenetres.values(), default=0) + 1, len(FIXES) + 1)
+            console("mkdir", "-p", DOSSIER, verifie=False)
             # -d : ne vole pas la fenêtre active de qui est connecté à la console.
-            tm("new-window", "-d", "-t", f"claude:{n}", "-n", fenetre, "-c", f"{HOME}/tmp",
+            tm("new-window", "-d", "-t", f"claude:{n}", "-n", fenetre, "-c", DOSSIER,
                f'{CLAUDE} --session-id {sid}' + (f" --model {modele}" if modele else "")
                + f' --remote-control {fenetre} "$(cat {fichier})"')
             tm("set-option", "-w", "-t", f"claude:{n}", "@claude_session_id", sid)

@@ -109,11 +109,11 @@ lignes = [
 ]
 os.makedirs(f"{d}/.claude/projects/autre")
 open(f"{d}/.claude/projects/autre/{sid}.jsonl", "w").write("\n".join(lignes) + "\n")
-R.HOME, R.TRANSCRIPTS = d, f"{d}/.claude/projects/-home-ludorl82-tmp"
+R.HOME, R.TRANSCRIPTS = d, f"{d}/.claude/projects/-home-ludorl82-claude"
 R.console = lambda *a, entree=None, verifie=True: subprocess.run(list(a), capture_output=True, text=True)
 dernier, ech = R.resume(R.lit_transcript(sid))
 de = [m["de"] for m in ech]
-verifie("transcript hors de ~/tmp trouvé, tours dans l'ordre", de == ["consigne", "claude", "ludo", "claude", "appli", "ludo"])
+verifie("transcript hors de ~/claude trouvé, tours dans l'ordre", de == ["consigne", "claude", "ludo", "claude", "appli", "ludo"])
 verifie("outils, sous-agent, skill, commande, interruption sautés",
         not any(x in json.dumps(ech, ensure_ascii=False) for x in ("SORTIE", "SOUS-AGENT", "SKILL", "compact", "interrupted", "RAPPEL")))
 verifie("textes de Claude d'un même tour réunis", ech[1]["texte"] == "Je regarde.\n\nQuestion : A ou B ?")
