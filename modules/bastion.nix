@@ -229,11 +229,14 @@ let
       #                  move runs | none
       #   move <host>  : start a live move to <host>, return at once. Without
       #                  a host, the VM goes to the other end of its host's
-      #                  5 Gb/s direct cable (modules/direct-link.nix): bob and
-      #                  luna swap (what HA sent before), so do stella and vega.
+      #                  5 Gb/s direct cable (modules/direct-link.nix): bob to
+      #                  luna, stella and vega swap. From luna, whose cable goes
+      #                  to bob, to stella.
       # The target of a running move is read from /run/vm-move/<vm> on the
       # source, written by vm-move: with four hosts it cannot be guessed.
       VMHOSTS="bob luna stella vega"
+      # Where a VM may go: not bob since 2026-12-23 (takesVms, modules/vm-host.nix).
+      VMTARGETS="luna stella vega"
       on_host() {  # $1 host  $2 command — exit status of the remote command
         ssh -o BatchMode=yes -o ConnectTimeout=8 "$1" "$2" </dev/null >/dev/null 2>&1
       }
@@ -267,11 +270,11 @@ let
         coquille:move|win11:move|worker3:move|worker4:move|worker5:move)
           [ -n "$host" ] || { echo "refused: $node runs nowhere"; exit 1; }
           if [ -z "$dest" ]; then
-            case "$host" in bob) dest=luna ;; luna) dest=bob ;;
+            case "$host" in bob) dest=luna ;; luna) dest=stella ;;
               stella) dest=vega ;; vega) dest=stella ;;
-              *) echo "refused: say where to (one of: $VMHOSTS)"; exit 1 ;; esac
+              *) echo "refused: say where to (one of: $VMTARGETS)"; exit 1 ;; esac
           fi
-          case " $VMHOSTS " in *" $dest "*) ;; *) echo "refused: $dest is not a vmHost ($VMHOSTS)"; exit 1 ;; esac
+          case " $VMTARGETS " in *" $dest "*) ;; *) echo "refused: $dest takes no VM (one of: $VMTARGETS)"; exit 1 ;; esac
           [ "$dest" != "$host" ] || { echo "refused: $node already runs on $dest"; exit 1; }
           for h in $VMHOSTS; do
             t=$(moving_to "$h")

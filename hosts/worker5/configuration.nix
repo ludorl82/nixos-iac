@@ -5,7 +5,7 @@
 ## (borrowing the guests' cards) is git history — 566f50e^ has the nvidia
 ## half and the reasons it lived in a VM.
 ##
-## MOVABLE like worker3: host-model CPU, no hostdev, so `vm-move worker5 bob`
+## MOVABLE like worker3: host-model CPU, no hostdev, so `vm-move worker5 vega`
 ## (modules/vm-host.nix) carries it live between the X11SRA hosts. The drain
 ## of a gaming session does not concern it — it is its own node.
 ##
