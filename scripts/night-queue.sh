@@ -8,7 +8,7 @@
 #
 # THE MODEL (2026-12-11, Ludo: « remplacer Opus avec qwen4 et la nouvelle consigne »).
 # Until 2026-12-11: Claude Opus through `claude -p`. Since then: qwen4 on bob, WITH
-# reasoning (llama-server's default; the night turns it off), 192k context (one of the server's two slots), through
+# reasoning (llama-server's default; the night turns it off), 240k context (one of the server's two slots), through
 # OpenCode. Bench on Opus's 4 runs of December 9–11 (31 entries): with Opus's
 # prompt, 1 real error out of 3; with the current prompt ("first try to prove the
 # document wrong", lists, dates, rare traps), 3 out of 3, no false fix, 26 decisions
@@ -136,7 +136,7 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
      "options": {"baseURL": url, "apiKey": "local"},
      # reasoning: llama-server's default (no reasoningEffort "none" here)
      "models": {"qwen4": {"name": "qwen4", "temperature": True, "reasoning": True, "tool_call": True,
-                          "limit": {"context": 163840, "output": 32768}}}}},
+                          "limit": {"context": 245760, "output": 32768}}}}},
   "model": "bob/qwen4", "tools": {t: False for t in off}, "default_agent": "queue",
   "agent": {"queue": {"mode": "primary", "description": "the night queue", "steps": steps, "prompt": prompt,
             "permission": {"*": "deny", "doom_loop": "deny", "read": "allow", "grep": "allow",

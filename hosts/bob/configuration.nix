@@ -443,13 +443,21 @@ in
   #                  this model and is a net LOSS (draft 2: 59.8 tok/s, draft
   #                  3: 53, none: 66.7). Ollama's MTP 2 did help (~77 at
   #                  128k); retry when llama.cpp's improves.
-  #   -np 3          THREE slots of 160k each since 2026-12-23 (Ludo): one per
-  #                  regular caller (the site's chat, Home Assistant's Bob,
-  #                  OpenCode), so no caller's prompt evicts another's from
-  #                  its slot; -c 491520 = 3 x 163840. Every caller's limit
+  #   -np 2          TWO slots of 240k each since 2026-12-23 (Ludo); -c 491520 =
+  #                  2 x 245760, the same total, so the same VRAM, as the
+  #                  three slots of 160k it replaces after one day. Those were
+  #                  there to keep one caller's prompt from evicting another's;
+  #                  the RAM cache does that. In 46 h of journal, 7 600
+  #                  requests: one at a time 97 to 99 % of the busy time, two
+  #                  the rest, never three. And at 160k a night session
+  #                  overflowed its slot (165 350 tokens). Every caller's limit
   #                  follows (console-container, night/session.sh,
-  #                  night-queue.sh, docs-and-drawings.sh). Before that:
-  #   -np 2          TWO slots of 192k each (Ludo, 2026-12-21): -c is split
+  #                  night-queue.sh, docs-and-drawings.sh).
+  #   --cache-ram    12 GiB of RAM for the prompts that left their slot (the
+  #                  default is 8): long night sessions, 2 to 3 GB each, were
+  #                  pushing the callers' prompts out. See qwen4-warm below.
+  #                  Before that, 2026-12-21:
+  #   -np 2          TWO slots of 192k each (Ludo): -c is split
   #                  between the slots, so every caller's window is 196608
   #                  (the console's OpenCode in console-container, and
   #                  scripts/night/session.sh, night-queue.sh,
@@ -520,7 +528,7 @@ in
   };
 
   systemd.services.llama-qwen4 = {
-    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 3 x 160k, on :11434 (OpenAI API)";
+    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 2 x 240k, on :11434 (OpenAI API)";
     wantedBy = [ "multi-user.target" ];
     # The CDI generator `udevadm settle`s on the nvidia devices: without it,
     # a boot race can leave the server without its GPUs (the trap Ollama hit
@@ -549,7 +557,7 @@ in
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         -ngl 999 -ts 0.85,1,0.6,1.15 -fa on --jinja \
-        -c 491520 -np 3 -ctk q8_0 -ctv q8_0 \
+        -c 491520 -np 2 --cache-ram 12288 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
         --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \
@@ -571,49 +579,51 @@ in
     '';
   };
 
-  # qwen4-warm: keeps each regular caller's prompt read in its own slot, so
-  # its first request does not pay for reading it (10 to 15 s; 2 s once read).
-  # Slot 0 the site's chat, 1 Home Assistant's Bob, 2 OpenCode: llama-server
-  # picks a slot by how much of the prompt it already holds, so each caller
-  # comes back to its own without being told.
+  # qwen4-warm: keeps each regular caller's prompt in llama-server's RAM cache,
+  # so its first request does not pay for reading it (7 to 28 s; about 1 s once
+  # read).
   #
-  # The prompts are request bodies in /var/lib/qwen4-warm, named
-  # <slot>-<caller>.json and put there by the console
-  # (scripts/qwen4-warm-render.sh), each pinned to its slot (`id_slot`) and
-  # asking for one token.
+  # Slots are not tied to callers (-np 2 for four prompts, 2026-12-23). When a
+  # request starts, llama-server copies the prompts of the idle slots to RAM
+  # (--cache-ram), and gives a request the slot or the RAM entry that starts
+  # like it. What a prompt can lose is its place in RAM: the oldest entry goes
+  # when the cache is full, and one long session is several GB.
   #
-  # It writes to a slot ONLY when that slot has lost its prompt, because
-  # replaying a prompt into a slot throws away the conversation that follows
-  # it there: done blindly every two minutes, it would make a long OpenCode
-  # session read 100 000 tokens again. A slot has lost its prompt when
-  #   - llama-server started since the last replay (boot, switch, the bench's
-  #     `reprise`): every slot is empty;
-  #   - the server's journal shows a request that reused less of the slot
-  #     than the prompt is long: someone else's prompt took its place;
-  #   - the body file changed (a new article, OpenCode's date).
-  # And even then it waits until the slot has been quiet for five minutes and
-  # is not working. State in /run, so a reboot starts clean.
+  # The server does not say what its cache holds, so this replays every prompt,
+  # one token each, and lets the server find it or read it again. A replay of a
+  # prompt still in RAM costs about a second and makes it the newest entry. A
+  # round runs when
+  #   - llama-server started since the last one (boot, switch, the bench's
+  #     `reprise`): the cache is empty;
+  #   - a body file changed (a new article, OpenCode's date);
+  #   - the last round failed;
+  #   - someone used qwen4 since the last round, and it has been quiet for five
+  #     minutes, or a quarter of an hour has passed (a night session never
+  #     goes quiet).
+  # Never when both slots are working: a caller would wait behind it. An unused
+  # server gets no round. State in /run, so a reboot starts clean.
   #
-  # Slot 1, Home Assistant's Bob, has no body file: its prompt is built by
-  # Home Assistant (instructions, exposed entities, the tools of its MCP
-  # servers) and changes with the house, so a copy would go stale unnoticed
-  # (Ludo, 2026-12-23). The service asks Home Assistant itself to put a
-  # neutral sentence to each of its two qwen4 agents, the dining room's and
-  # the phone's (the office uses the phone's); HA sends its real prompt and
-  # qwen4 reads it. Text API: nothing is spoken. Measured that day: 9 552
-  # tokens for the dining room (7 s cold), 37 545 for the phone (28 s cold),
-  # and about 1 s each once both have been read, alternating in the same slot
-  # (llama-server keeps the one it replaces in RAM).
+  # Two prompts are request bodies in /var/lib/qwen4-warm, site.json and
+  # opencode.json, put there by the console (scripts/qwen4-warm-render.sh).
+  #
+  # Home Assistant's Bob has no body file: its prompt is built by Home
+  # Assistant (instructions, exposed entities, the tools of its MCP servers)
+  # and changes with the house, so a copy would go stale unnoticed (Ludo,
+  # 2026-12-23). The service asks Home Assistant itself to put a neutral
+  # sentence to each of its two qwen4 agents, the dining room's and the
+  # phone's (the office uses the phone's); HA sends its real prompt and qwen4
+  # reads it. Text API: nothing is spoken. 9 552 tokens for the dining room
+  # (7 s cold), 37 545 for the phone (28 s cold).
   # The token is Home Assistant's user « Ligne de Bob » (not an admin; KeePass
   # « Home Assistant Ligne de Bob Token »), seeded once, out of band, as
-  # /var/lib/qwen4-warm/ha-token (root, 0600). Missing: slot 1 is left alone.
+  # /var/lib/qwen4-warm/ha-token (root, 0600). Missing: HA is left alone.
   systemd.tmpfiles.rules = [ "d /var/lib/qwen4-warm 0755 ludorl82 users -" ];
   systemd.services.qwen4-warm = {
-    description = "qwen4: replay each caller's prompt into its slot when the slot lost it";
+    description = "qwen4: keep each regular caller's prompt in the server's cache";
     after = [ "llama-qwen4.service" ];
     # No condition on the bench's flag: with qwen4 stopped the run ends at the
     # health check, and it must still tell Kuma it is alive.
-    path = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.gawk pkgs.findutils config.systemd.package ];
+    path = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.gnugrep config.systemd.package ];
     serviceConfig = {
       Type = "oneshot";
       RuntimeDirectory = "qwen4-warm";
@@ -621,8 +631,8 @@ in
       TimeoutStartSec = "10min";
     };
     script = ''
-      # Not -e (NixOS sets it): journalctl with nothing to show, or jq on a
-      # reply that is not JSON, must not end the run before the slots.
+      # Not -e (NixOS sets it): grep with nothing to show, or jq on a reply
+      # that is not JSON, must not end the run.
       set +e
       set -u
       url=http://127.0.0.1:11434
@@ -630,13 +640,13 @@ in
       run=/run/qwen4-warm
 
       # Kuma monitor 106 « Préchauffage de qwen4 (bob) »: one push a run,
-      # whatever the run did. "down" only when a slot that had to be filled
-      # could not be; a stopped qwen4 (the bench) is not this monitor's
-      # business, monitor 5 watches it. The push URL carries the monitor's
-      # token: seeded out of band as $dir/kuma-push-url (root, 0600). Missing
-      # file = no push = red on absence, the loud direction.
+      # whatever the run did. "down" only when a prompt could not be replayed;
+      # a stopped qwen4 (the bench) is not this monitor's business, monitor 5
+      # watches it. The push URL carries the monitor's token: seeded out of
+      # band as $dir/kuma-push-url (root, 0600). Missing file = no push = red
+      # on absence, the loud direction.
       state=up
-      note="rien à faire, les emplacements ont leur prompt"
+      note="rien à faire, personne n'a utilisé qwen4 depuis le dernier passage"
       push() {
         [ -s $dir/kuma-push-url ] || return 0
         curl -fsS -m 20 -G "$(cat $dir/kuma-push-url)" --data-urlencode "status=$state" --data-urlencode "msg=$note" >/dev/null \
@@ -649,96 +659,56 @@ in
         exit 0
       fi
 
-      # A new start of the server: every slot is empty.
-      start=$(systemctl show llama-qwen4 -p ActiveEnterTimestampMonotonic --value)
-      if [ "$start" != "$(cat $run/start 2>/dev/null)" ]; then
-        rm -f $run/*.sum $run/*.used $run/*.tokens $run/seen
-        echo "$start" > $run/start
-        echo "llama-qwen4 started: every slot is to be filled"
-      fi
+      # When a request of the server's journal last started or ended, since $1.
+      last_request() {
+        journalctl -u llama-qwen4 -o short-unix --no-pager --since "@$1" 2>/dev/null \
+          | grep -E 'launch_slot_: id|release: id' | tail -n 1 | cut -d. -f1
+      }
 
-      # What the server did since the last look, read from its journal. For
-      # each request that was not ours: which slot it used, and how many of
-      # the slot's tokens it REUSED (tokens in the slot afterwards, minus the
-      # tokens it had to process). A caller whose prompt starts with the
-      # slot's own prompt reuses all of it; anything that reuses less has
-      # replaced it, whatever way the server chose the slot (a short prompt
-      # is « similar » to any slot through the template's first tokens).
-      # Our own requests are the ones « selected slot by id ».
       now=$(date +%s)
-      since=$(cat $run/seen 2>/dev/null || echo $((now - 180)))
-      echo "$now" > $run/seen
-      journalctl -u llama-qwen4 -o cat --no-pager --since "@$since" 2>/dev/null | awk '
-        /slot +select: id/ { id = $0; sub(/.*select: id +/, "", id); sub(/ .*/, "", id); mine[id] = ($0 ~ /selected slot by id/) }
-        /launch_slot_: id/ { id = $0; sub(/.*launch_slot_: id +/, "", id); sub(/ .*/, "", id)
-                             k = $0; sub(/.*task +/, "", k); sub(/ .*/, "", k); own[id "," k] = mine[id]; mine[id] = 0
-                             if (!own[id "," k]) print "used", id }
-        /print_timing: id .*total time =/ { id = $0; sub(/.*print_timing: id +/, "", id); sub(/ .*/, "", id)
-                             k = $0; sub(/.*task +/, "", k); sub(/ .*/, "", k)
-                             n = $0; sub(/.*\/ +/, "", n); sub(/ .*/, "", n); total[id "," k] = n }
-        /slot +release: id .*n_tokens =/ { id = $0; sub(/.*release: id +/, "", id); sub(/ .*/, "", id)
-                             k = $0; sub(/.*task +/, "", k); sub(/ .*/, "", k)
-                             n = $0; sub(/.*n_tokens = +/, "", n); sub(/[^0-9].*/, "", n)
-                             if (!own[id "," k] && ((id "," k) in total)) print "reused", id, n - total[id "," k] }
-      ' | while read -r what id n; do
-        case "$what" in
-          used) touch $run/$id.used ;;
-          reused)
-            had=$(cat $run/$id.tokens 2>/dev/null || echo 0)
-            if [ -e $run/$id.sum ] && [ "$n" -lt $((had - 64)) ]; then
-              echo "slot $id: a request reused $n of its $had tokens, its prompt is gone"
-              rm -f $run/$id.sum
-            fi ;;
-        esac
-      done
-
-      for f in $dir/[0-9]-*.json; do
-        [ -s "$f" ] || continue
-        name=$(basename "$f" .json)
-        id=''${name%%-*}
-        sum=$(sha256sum "$f" | cut -d' ' -f1)
-        [ "$sum" = "$(cat $run/$id.sum 2>/dev/null)" ] && continue
-        if [ -n "$(find $run/$id.used -mmin -5 2>/dev/null)" ]; then
-          echo "$name: slot $id was used in the last five minutes, later"
-          note="en attente : un emplacement à remplir a servi il y a moins de cinq minutes"
-          continue
-        fi
-        busy=$(curl -s -m 5 $url/slots | jq --argjson id "$id" '[.[] | select(.id == $id and .is_processing)] | length' 2>/dev/null)
-        if [ "$busy" != 0 ]; then
-          echo "$name: slot $id is working (or unreadable), later"
-          note="en attente : un emplacement à remplir travaille"
-          continue
-        fi
-        r=$(curl -s -m 240 -H 'content-type: application/json' --data-binary @"$f" $url/v1/chat/completions) || r=
-        n=$(printf '%s' "$r" | jq -r 'select(.timings) | .timings.cache_n + .timings.prompt_n' 2>/dev/null)
-        if [ -n "$n" ]; then
-          echo "$sum" > $run/$id.sum
-          echo "$n" > $run/$id.tokens
-          note="emplacement $id rempli ($name, $n jetons)"
-          echo "$name: slot $id filled, $(printf '%s' "$r" | jq -r '"\(.timings.cache_n) tokens were there, \(.timings.prompt_n) read in \(.timings.prompt_ms | floor) ms"')"
+      start=$(systemctl show llama-qwen4 -p ActiveEnterTimestampMonotonic --value)
+      sums=$(cat $dir/site.json $dir/opencode.json 2>/dev/null | sha256sum)
+      seen=$(cat $run/seen 2>/dev/null || echo 0)
+      why=
+      if [ "$start" != "$(cat $run/start 2>/dev/null)" ]; then why="llama-qwen4 started"
+      elif [ "$sums" != "$(cat $run/sums 2>/dev/null)" ]; then why="a prompt changed"
+      elif [ ! -e $run/ok ]; then why="the last round failed"
+      else
+        last=$(last_request "$seen")
+        [ -n "$last" ] || exit 0
+        if [ $((now - last)) -ge 300 ]; then why="quiet again"
+        elif [ $((now - seen)) -ge 900 ]; then why="in use for a quarter of an hour"
         else
-          state=down
-          note="emplacement $id non rempli ($name)"
-          echo "$name: slot $id not filled: $(printf '%s' "$r" | head -c 200)"
+          note="qwen4 sert en ce moment, prochain passage quand il sera tranquille"
+          exit 0
         fi
+      fi
+      if [ "$(curl -s -m 5 $url/slots | jq '[.[] | select(.is_processing | not)] | length' 2>/dev/null || echo 0)" -lt 1 ] 2>/dev/null; then
+        echo "due ($why), but every slot is working: later"
+        note="en attente : tous les emplacements travaillent"
+        exit 0
+      fi
+      echo "round: $why"
+      rm -f $run/ok
+
+      kept=0 reread=0 bad=
+      for name in site opencode; do
+        f=$dir/$name.json
+        [ -s "$f" ] || { echo "$name: no body file"; continue; }
+        r=$(curl -s -m 240 -H 'content-type: application/json' --data-binary @"$f" $url/v1/chat/completions)
+        read -r had got ms < <(printf '%s' "$r" | jq -r 'select(.timings) | .timings | "\(.cache_n) \(.prompt_n) \(.prompt_ms | floor)"' 2>/dev/null)
+        if [ -z "''${got:-}" ]; then
+          bad="$bad $name"
+          echo "$name: not replayed: $(printf '%s' "$r" | head -c 200)"
+        else
+          if [ "$got" -gt 1000 ]; then reread=$((reread + 1)); else kept=$((kept + 1)); fi
+          echo "$name: $had tokens were there, $got read in $ms ms"
+        fi
+        had= got= ms=
       done
 
-      # Home Assistant's Bob, slot 1: see the header.
       token=$dir/ha-token
-      if [ -s "$token" ] && [ ! -e $run/1.sum ]; then
-        if [ -n "$(find $run/1.used -mmin -5 2>/dev/null)" ]; then
-          echo "ha: slot 1 was used in the last five minutes, later"
-          [ "$state" = up ] && note="en attente : l'emplacement de la maison a servi il y a moins de cinq minutes"
-          exit 0
-        fi
-        busy=$(curl -s -m 5 $url/slots | jq '[.[] | select(.is_processing)] | length' 2>/dev/null)
-        if [ "$busy" != 0 ]; then
-          echo "ha: a slot is working (or unreadable), later"
-          [ "$state" = up ] && note="en attente : un emplacement travaille"
-          exit 0
-        fi
-        done_all=1
-        least=
+      if [ -s "$token" ]; then
         for agent in conversation.bob_telephone_qwen4 conversation.bob_qwen4; do
           t0=$(date +%s)
           r=$(curl -sS -m 120 \
@@ -747,27 +717,34 @@ in
               -H "Authorization: Bearer $(cat "$token")" \
               -H "Content-Type: application/json" \
               -d "$(jq -cn --arg a "$agent" '{text: "Réponds seulement : ok.", language: "fr", agent_id: $a}')" \
-              https://automatron.parola.ca/api/conversation/process 2>&1) || r=
+              https://automatron.parola.ca/api/conversation/process 2>&1)
           kind=$(printf '%s' "$r" | jq -r '.response.response_type // empty' 2>/dev/null)
-          n=$(curl -s -m 5 $url/slots | jq '.[] | select(.id == 1) | .n_prompt_tokens // 0' 2>/dev/null)
-          if [ "$kind" = action_done ] && [ "''${n:-0}" -gt 1000 ]; then
-            echo "ha: $agent read in $(( $(date +%s) - t0 )) s, $n tokens in slot 1"
-            if [ -z "$least" ] || [ "$n" -lt "$least" ]; then least=$n; fi
+          took=$(( $(date +%s) - t0 ))
+          # An answer that never reached qwen4 has warmed nothing.
+          journalctl --sync
+          if [ "$kind" = action_done ] && [ -n "$(last_request "$t0")" ]; then
+            if [ "$took" -gt 5 ]; then reread=$((reread + 1)); else kept=$((kept + 1)); fi
+            echo "ha: $agent answered in $took s"
           else
-            done_all=0
-            state=down
-            note="Home Assistant n'a pas fait lire $agent"
+            bad="$bad $agent"
             echo "ha: $agent not read: $(printf '%s' "$r" | head -c 160)"
           fi
         done
-        if [ "$done_all" = 1 ]; then
-          echo ha > $run/1.sum
-          echo "$least" > $run/1.tokens
-          [ "$state" = up ] && note="emplacement 1 rempli (les deux agents de la maison, $least jetons au moins)"
-        fi
-        # These two requests are ours, though the server cannot tell: step
-        # over them, or the next look takes them for a stranger's.
-        date +%s > $run/seen
+      fi
+
+      # Our own requests are in the journal too: the next look starts after
+      # them. A caller's request in these few seconds is stepped over with
+      # them; its next one is seen.
+      journalctl --sync
+      echo $(( $(date +%s) + 1 )) > $run/seen
+      echo "$start" > $run/start
+      echo "$sums" > $run/sums
+      if [ -z "$bad" ]; then
+        touch $run/ok
+        note="$kept prompts encore en mémoire, $reread relus"
+      else
+        state=down
+        note="prompts non préchauffés :$bad"
       fi
       exit 0
     '';
