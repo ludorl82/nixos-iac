@@ -593,6 +593,20 @@ in
   #   - the body file changed (a new article, OpenCode's date).
   # And even then it waits until the slot has been quiet for five minutes and
   # is not working. State in /run, so a reboot starts clean.
+  #
+  # Slot 1, Home Assistant's Bob, has no body file: its prompt is built by
+  # Home Assistant (instructions, exposed entities, the tools of its MCP
+  # servers) and changes with the house, so a copy would go stale unnoticed
+  # (Ludo, 2026-12-23). The service asks Home Assistant itself to put a
+  # neutral sentence to each of its two qwen4 agents, the dining room's and
+  # the phone's (the office uses the phone's); HA sends its real prompt and
+  # qwen4 reads it. Text API: nothing is spoken. Measured that day: 9 552
+  # tokens for the dining room (7 s cold), 37 545 for the phone (28 s cold),
+  # and about 1 s each once both have been read, alternating in the same slot
+  # (llama-server keeps the one it replaces in RAM).
+  # The token is Home Assistant's user « Ligne de Bob » (not an admin; KeePass
+  # « Home Assistant Ligne de Bob Token »), seeded once, out of band, as
+  # /var/lib/qwen4-warm/ha-token (root, 0600). Missing: slot 1 is left alone.
   systemd.tmpfiles.rules = [ "d /var/lib/qwen4-warm 0755 ludorl82 users -" ];
   systemd.services.qwen4-warm = {
     description = "qwen4: replay each caller's prompt into its slot when the slot lost it";
@@ -683,6 +697,48 @@ in
           echo "$name: slot $id not filled: $(printf '%s' "$r" | head -c 200)"
         fi
       done
+
+      # Home Assistant's Bob, slot 1: see the header.
+      token=$dir/ha-token
+      if [ -s "$token" ] && [ ! -e $run/1.sum ]; then
+        if [ -n "$(find $run/1.used -mmin -5 2>/dev/null)" ]; then
+          echo "ha: slot 1 was used in the last five minutes, later"
+          exit 0
+        fi
+        busy=$(curl -s -m 5 $url/slots | jq '[.[] | select(.is_processing)] | length' 2>/dev/null)
+        if [ "$busy" != 0 ]; then
+          echo "ha: a slot is working (or unreadable), later"
+          exit 0
+        fi
+        done_all=1
+        least=
+        for agent in conversation.bob_telephone_qwen4 conversation.bob_qwen4; do
+          t0=$(date +%s)
+          r=$(curl -sS -m 120 \
+              --cacert ${../../modules/cloudflare-origin-roots.crt} \
+              --resolve automatron.parola.ca:443:172.16.10.34 \
+              -H "Authorization: Bearer $(cat "$token")" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -cn --arg a "$agent" '{text: "Réponds seulement : ok.", language: "fr", agent_id: $a}')" \
+              https://automatron.parola.ca/api/conversation/process 2>&1) || r=
+          kind=$(printf '%s' "$r" | jq -r '.response.response_type // empty' 2>/dev/null)
+          n=$(curl -s -m 5 $url/slots | jq '.[] | select(.id == 1) | .n_prompt_tokens // 0' 2>/dev/null)
+          if [ "$kind" = action_done ] && [ "''${n:-0}" -gt 1000 ]; then
+            echo "ha: $agent read in $(( $(date +%s) - t0 )) s, $n tokens in slot 1"
+            if [ -z "$least" ] || [ "$n" -lt "$least" ]; then least=$n; fi
+          else
+            done_all=0
+            echo "ha: $agent not read: $(printf '%s' "$r" | head -c 160)"
+          fi
+        done
+        if [ "$done_all" = 1 ]; then
+          echo ha > $run/1.sum
+          echo "$least" > $run/1.tokens
+        fi
+        # These two requests are ours, though the server cannot tell: step
+        # over them, or the next look takes them for a stranger's.
+        date +%s > $run/seen
+      fi
       exit 0
     '';
   };
