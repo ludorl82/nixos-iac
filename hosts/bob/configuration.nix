@@ -25,6 +25,12 @@ let
   # The safety net is armed BEFORE the stop: a transient timer restarts
   # the server after 2 h whatever happens to the pod, so a crashed bench costs
   # the site chat two hours of canned quips, not a dead chat until morning.
+  # The flag keeps everything else from starting the server meanwhile: on
+  # 2026-12-22 a comin switch started it in the middle of a pass (a switch
+  # starts every stopped unit that multi-user.target wants). In /run, so a
+  # reboot clears it. `systemctl start llama-qwen4` by hand during a pass is
+  # skipped too: use `banc-ctl reprise`.
+  bancFlag = "/run/banc-pause";
   bancCtl = pkgs.writeShellScript "banc-ctl" ''
     export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.gawk ]}:/run/current-system/sw/bin:$PATH
     set -- $SSH_ORIGINAL_COMMAND
@@ -47,8 +53,10 @@ let
         sc reset-failed banc-chat-filet.service >/dev/null 2>&1 || true
         /run/wrappers/bin/sudo -n systemd-run --quiet --unit=banc-chat-filet \
           --on-active=2h --timer-property=AccuracySec=1min \
-          systemctl start llama-qwen4.service || {
+          /bin/sh -c '${pkgs.coreutils}/bin/rm -f ${bancFlag}; ${config.systemd.package}/bin/systemctl start llama-qwen4.service' || {
           echo "could not arm the 2 h safety net; chat server left running"; exit 1; }
+        /run/wrappers/bin/sudo -n touch ${bancFlag} || {
+          echo "could not set ${bancFlag}; chat server left running"; exit 1; }
         sc stop llama-qwen4.service
         for _ in $(seq 1 30); do
           used=$(vram | awk -F', ' '{ s += $2 } END { print s }')
@@ -60,6 +68,7 @@ let
         ;;
       reprise)
         sc stop banc-chat-filet.timer >/dev/null 2>&1 || true
+        /run/wrappers/bin/sudo -n rm -f ${bancFlag}
         # Blocks until /health answers 200 (the unit's postStart), <= 20 min.
         sc start llama-qwen4.service || true
         echo "chat: $(systemctl is-active llama-qwen4.service)"
@@ -70,6 +79,7 @@ let
       etat)
         echo "chat: $(systemctl is-active llama-qwen4.service)"
         echo "filet: $(systemctl is-active banc-chat-filet.timer)"
+        echo "drapeau: $([ -e ${bancFlag} ] && echo posé || echo absent)"
         echo "bail: $(bail || echo libre)"
         vram
         ;;
@@ -512,6 +522,9 @@ in
     after = [ "docker.service" "llama-qwen4-modeles.service" "nvidia-container-toolkit-cdi-generator.service" ];
     requires = [ "docker.service" "llama-qwen4-modeles.service" ];
     wants = [ "nvidia-container-toolkit-cdi-generator.service" ];
+    # The bench holds the cards (banc-ctl, top of this file): a start is
+    # skipped, not failed, so a switch during a pass stays green.
+    unitConfig.ConditionPathExists = "!${bancFlag}";
     path = [ config.virtualisation.docker.package pkgs.curl pkgs.coreutils ];
     serviceConfig = {
       Restart = "on-failure";
@@ -539,9 +552,12 @@ in
     '';
     # "started" = the model is in VRAM and answering, so `systemctl start`
     # (boot, banc-ctl reprise) blocks until a caller would get an answer —
-    # the job ollama-warm-qwen4 used to do.
+    # the job ollama-warm-qwen4 used to do. A server that dies while loading
+    # (cards taken) fails at once and is retried 30 s later: without the check,
+    # the loop held the dead unit for 20 min (2026-12-22, twice).
     postStart = ''
       for _ in $(seq 1 600); do
+        kill -0 "$MAINPID" 2>/dev/null || { echo "llama-server died while loading"; exit 1; }
         [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11434/health)" = 200 ] && exit 0
         sleep 2
       done
