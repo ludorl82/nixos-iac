@@ -3,7 +3,7 @@
 La session A de `docs-and-drawings.sh` réconcilie `labo/current-state.md` avec
 les dépôts, disposition physique comprise (`physical-layout.md` en est devenu une
 section le 2026-12-12 ; C, qui le réconciliait, est retirée). **Depuis le 2026-12-07**,
-elles tournent sur **qwen4, en local** (llama-server de bob, 240k par requête depuis le 2026-12-23) : rien de privé ne sort
+elles tournent sur **qwen4, en local** (llama-server de bob, 224k par requête depuis le 2026-12-23) : rien de privé ne sort
 de la maison, et il n'y a **aucun repli hébergé** (Qwen Code sur Model Studio, l'ancien auteur,
 est retiré du pilote depuis le 2026-12-21 ; `DIAGRAM_AUTHOR=claude` ramène les sessions Claude Code d'avant). Si bob ne répond pas, la session
 saute, avec sa raison, et Kuma passe au rouge.
