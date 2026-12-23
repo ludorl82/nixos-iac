@@ -611,7 +611,8 @@ in
   systemd.services.qwen4-warm = {
     description = "qwen4: replay each caller's prompt into its slot when the slot lost it";
     after = [ "llama-qwen4.service" ];
-    unitConfig.ConditionPathExists = "!${bancFlag}";
+    # No condition on the bench's flag: with qwen4 stopped the run ends at the
+    # health check, and it must still tell Kuma it is alive.
     path = [ pkgs.curl pkgs.jq pkgs.coreutils pkgs.gawk pkgs.findutils config.systemd.package ];
     serviceConfig = {
       Type = "oneshot";
@@ -627,7 +628,26 @@ in
       url=http://127.0.0.1:11434
       dir=/var/lib/qwen4-warm
       run=/run/qwen4-warm
-      [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' $url/health)" = 200 ] || exit 0
+
+      # Kuma monitor 106 « Préchauffage de qwen4 (bob) »: one push a run,
+      # whatever the run did. "down" only when a slot that had to be filled
+      # could not be; a stopped qwen4 (the bench) is not this monitor's
+      # business, monitor 5 watches it. The push URL carries the monitor's
+      # token: seeded out of band as $dir/kuma-push-url (root, 0600). Missing
+      # file = no push = red on absence, the loud direction.
+      state=up
+      note="rien à faire, les emplacements ont leur prompt"
+      push() {
+        [ -s $dir/kuma-push-url ] || return 0
+        curl -fsS -m 20 -G "$(cat $dir/kuma-push-url)" --data-urlencode "status=$state" --data-urlencode "msg=$note" >/dev/null \
+          || echo "kuma push failed: $state $note"
+      }
+      trap push EXIT
+
+      if [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' $url/health)" != 200 ]; then
+        note="qwen4 ne répond pas (banc ou arrêt) : rien à préchauffer"
+        exit 0
+      fi
 
       # A new start of the server: every slot is empty.
       start=$(systemctl show llama-qwen4 -p ActiveEnterTimestampMonotonic --value)
@@ -680,11 +700,13 @@ in
         [ "$sum" = "$(cat $run/$id.sum 2>/dev/null)" ] && continue
         if [ -n "$(find $run/$id.used -mmin -5 2>/dev/null)" ]; then
           echo "$name: slot $id was used in the last five minutes, later"
+          note="en attente : un emplacement à remplir a servi il y a moins de cinq minutes"
           continue
         fi
         busy=$(curl -s -m 5 $url/slots | jq --argjson id "$id" '[.[] | select(.id == $id and .is_processing)] | length' 2>/dev/null)
         if [ "$busy" != 0 ]; then
           echo "$name: slot $id is working (or unreadable), later"
+          note="en attente : un emplacement à remplir travaille"
           continue
         fi
         r=$(curl -s -m 240 -H 'content-type: application/json' --data-binary @"$f" $url/v1/chat/completions) || r=
@@ -692,8 +714,11 @@ in
         if [ -n "$n" ]; then
           echo "$sum" > $run/$id.sum
           echo "$n" > $run/$id.tokens
+          note="emplacement $id rempli ($name, $n jetons)"
           echo "$name: slot $id filled, $(printf '%s' "$r" | jq -r '"\(.timings.cache_n) tokens were there, \(.timings.prompt_n) read in \(.timings.prompt_ms | floor) ms"')"
         else
+          state=down
+          note="emplacement $id non rempli ($name)"
           echo "$name: slot $id not filled: $(printf '%s' "$r" | head -c 200)"
         fi
       done
@@ -703,11 +728,13 @@ in
       if [ -s "$token" ] && [ ! -e $run/1.sum ]; then
         if [ -n "$(find $run/1.used -mmin -5 2>/dev/null)" ]; then
           echo "ha: slot 1 was used in the last five minutes, later"
+          [ "$state" = up ] && note="en attente : l'emplacement de la maison a servi il y a moins de cinq minutes"
           exit 0
         fi
         busy=$(curl -s -m 5 $url/slots | jq '[.[] | select(.is_processing)] | length' 2>/dev/null)
         if [ "$busy" != 0 ]; then
           echo "ha: a slot is working (or unreadable), later"
+          [ "$state" = up ] && note="en attente : un emplacement travaille"
           exit 0
         fi
         done_all=1
@@ -728,12 +755,15 @@ in
             if [ -z "$least" ] || [ "$n" -lt "$least" ]; then least=$n; fi
           else
             done_all=0
+            state=down
+            note="Home Assistant n'a pas fait lire $agent"
             echo "ha: $agent not read: $(printf '%s' "$r" | head -c 160)"
           fi
         done
         if [ "$done_all" = 1 ]; then
           echo ha > $run/1.sum
           echo "$least" > $run/1.tokens
+          [ "$state" = up ] && note="emplacement 1 rempli (les deux agents de la maison, $least jetons au moins)"
         fi
         # These two requests are ours, though the server cannot tell: step
         # over them, or the next look takes them for a stranger's.
