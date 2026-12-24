@@ -40,6 +40,9 @@
 #   VM_EVAC_DEADLINE   epoch seconds by which this must be done; the stop
 #                      timeout is behind it, and the saves need what is left
 #   VM_EVAC_SKIP       the skip file (default /run/vm-evacuate.skip)
+#   VM_EVAC_ONLY       optional: the only peers to consider, space-separated
+#                      (decision-ctl on luna: "stella vega", bob keeps its RAM
+#                      for the chat). Unset on shutdown: every peer counts.
 
 vm="${1:-}"
 log() { echo "vm-evacuate: $*"; }
@@ -63,6 +66,7 @@ fi
 candidates=$(
   while read -r name addr _ direct fast; do
     [ -n "$name" ] || continue
+    case " ${VM_EVAC_ONLY:-$name} " in *" $name "*) ;; *) continue ;; esac
     out=$(ssh -i "$VM_MOVE_KEY" -o BatchMode=yes -o ConnectTimeout=5 "vmmove@$addr" \
       'systemctl is-system-running; cat /proc/meminfo' </dev/null 2>/dev/null) || true
     state=$(head -n 1 <<<"$out")
