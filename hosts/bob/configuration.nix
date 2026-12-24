@@ -469,14 +469,13 @@ in
   #                  this model and is a net LOSS (draft 2: 59.8 tok/s, draft
   #                  3: 53, none: 66.7). Ollama's MTP 2 did help (~77 at
   #                  128k); retry when llama.cpp's improves.
-  #   -np 2          TWO slots of 224k each since 2026-12-23 (Ludo); -c 458752 =
-  #                  2 x 229376. NOT 240k: 2 x 245760 is the total of the three
-  #                  slots of 160k it replaces, but two larger slots need more
-  #                  VRAM than three small ones. That day it loaded with 7 MiB
-  #                  free on card 1 and 5 on the 3050, and died at its first
-  #                  request (cublasCreate). At 224k: 229 and 183 MiB free.
-  #                  Read « memory.free » of nvidia-smi, not total minus used:
-  #                  the driver keeps 377 MiB of a 3060. The three slots were
+  #   -np 2          TWO slots of 192k each since 2026-12-24 (Ludo); -c 393216 =
+  #                  2 x 196608. Down from 224k (-c 458752, 2026-12-23) to free
+  #                  VRAM: at 224k only 229 and 183 MiB stayed free on card 1
+  #                  and the 3050. At 240k it loaded with 7 and 5 MiB free and
+  #                  died at its first request (cublasCreate). Read
+  #                  « memory.free » of nvidia-smi, not total minus used: the
+  #                  driver keeps 377 MiB of a 3060. The three slots of 160k were
   #                  there to keep one caller's prompt from evicting another's;
   #                  the RAM cache does that. In 46 h of journal, 7 600
   #                  requests: one at a time 97 to 99 % of the busy time, two
@@ -561,7 +560,7 @@ in
   };
 
   systemd.services.llama-qwen4 = {
-    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 2 x 224k, on :11434 (OpenAI API)";
+    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 2 x 192k, on :11434 (OpenAI API)";
     wantedBy = [ "multi-user.target" ];
     # The CDI generator `udevadm settle`s on the nvidia devices: without it,
     # a boot race can leave the server without its GPUs (the trap Ollama hit
@@ -590,7 +589,7 @@ in
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         -ngl 999 -ts 0.85,1,0.6,1.15 -fa on --jinja \
-        -c 458752 -np 2 --cache-ram 16384 -ctk q8_0 -ctv q8_0 \
+        -c 393216 -np 2 --cache-ram 16384 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
         --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \
