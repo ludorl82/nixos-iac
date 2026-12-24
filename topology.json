@@ -227,6 +227,7 @@
           "k3s-agent",
           "kiosk-capture",
           "labo-gpus",
+          "nvidia-driver",
           "private-ca",
           "ups-client",
           "vm-host"
