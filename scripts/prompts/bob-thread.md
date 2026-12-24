@@ -9,6 +9,7 @@ The current directory contains:
 - `k3s-iac/` and `nixos-iac/`: the lab's PRIVATE repositories, read-only, to know what runs in the lab.
 - `context/`: what the script prepared for you, because you have no shell:
   - `bench-window.md`: the model bench measurements of the window, each compared with the previous measurement of the SAME model and the same config, deltas already computed by a program; `bench-results.json`: the full file;
+  - `llamacpp.md`: every llama.cpp build published in the window, one line each;
   - `flake.md`: the window's commits touching `flake.lock` and `pins.nix` in nixos-iac, with the flake inputs that moved (old and new revision, dates) and the `pins.nix` diff;
   - `renovate.json`: the Renovate PRs of the lab's repositories (title, branch, state, dates, body with the release notes), opened in the window or still open.
 - `output/`: where you leave the PR title and body (below).
@@ -19,12 +20,15 @@ Your tools: read, search, edit, write files, web search, reading a web page (Web
 
 Window: from {start} (07:00, Montréal time) to this morning. A news item enters the digest ONLY if it touches software that runs in the lab. Build the list from the repositories, not from memory: images in `k3s-iac/*/` (deployment, helm), pins and modules in `nixos-iac` (`pins.nix`, `modules/`, `hosts/`), flake.lock. Starting point: k3s, llama.cpp, Frigate, Home Assistant, NixOS, cert-manager, ntfy, Traefik, Argo CD, Uptime Kuma, Cronicle, the NVIDIA driver. Each item answers "what does it change for us?", and "nothing" is an allowed answer, said plainly. Nothing that does not run in the lab gets in, even if it is the big news of the week.
 
-## 2. The four input sources
+**llama.cpp has its item every week it moved**: it serves the chat model and it is the bench's only engine. **Ollama is out** (Ludo, 2026-12-23): the lab no longer runs nor measures it. No item, no table, no comparison with it, even if a repository still names it or a flake bump carries it.
+
+## 2. The five input sources
 
 1. **Model bench**: `context/bench-window.md`. Numbers copied as is, never rounded nor recomputed in your head: the deltas are already computed, do not recompute them. The `quebecois` test moves by one point for no reason: never conclude a regression from a single point.
 2. **NixOS flake**: `context/flake.md`. Name the inputs that moved and what they bring. Do not guess: if you cannot tell what a bump brings, say so.
-3. **Renovate PRs**: `context/renovate.json`. Those still open from before the window are "pending" (field `pending`). Read the body (release notes included) and go back to the primary source.
-4. **Official release notes** (primary sources first): the projects' GitHub release pages, vendor documentation, vendor blog post, CVE. A third-party blog, a forum or an aggregator proves nothing. A web search serves to FIND the primary source, never to replace it.
+3. **llama.cpp builds**: `context/llamacpp.md`. Dozens a day, one change each: do not list them. Keep the two to four that touch what the lab uses (CUDA, llama-server, the model families of the bench, GGUF, the KV cache, several cards), and open the page of each before citing it. Say which build the bench measured and which one the chat is pinned to (the image `llama.cpp:server-cuda12-…` in `nixos-iac/hosts/bob/configuration.nix`): a change newer than the pinned build is not at home yet, say so. If none matters here, one sentence says it.
+4. **Renovate PRs**: `context/renovate.json`. Those still open from before the window are "pending" (field `pending`). Read the body (release notes included) and go back to the primary source.
+5. **Official release notes** (primary sources first): the projects' GitHub release pages, vendor documentation, vendor blog post, CVE. A third-party blog, a forum or an aggregator proves nothing. A web search serves to FIND the primary source, never to replace it.
 
 ## 3. Writing rules
 

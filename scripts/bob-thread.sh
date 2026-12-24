@@ -119,6 +119,39 @@ for x in sorted(win, key=lambda x: (x["date"], str(key(x)))):
     print()
 PY
 
+# llama.cpp publishes dozens of builds a day, one change each: the bench's build alone
+# says almost nothing of the week. One line per build, so the model can find the ones
+# that matter here and open their page.
+python3 - "$SINCE" "$UNTIL" > context/llamacpp.md <<'PY' || fail "llama.cpp: cannot read the releases" "llama.cpp : versions illisibles"
+import datetime, json, re, subprocess, sys
+since, until = (datetime.datetime.fromisoformat(a) for a in sys.argv[1:3])
+rows, oldest = [], None
+for page in range(1, 11):          # GitHub serves 1000 releases at most
+    p = subprocess.run(["gh", "api", f"repos/ggml-org/llama.cpp/releases?per_page=100&page={page}"],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        print(f"gh api releases: {p.stderr.strip()[:200]}", file=sys.stderr); sys.exit(1)
+    batch = json.loads(p.stdout)
+    for r in batch:
+        if not r.get("published_at"):
+            continue
+        when = datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00"))
+        oldest = min(oldest or when, when)
+        if since <= when < until:
+            lines = [l.strip() for l in re.sub(r"<[^>]*>", "\n", r.get("body") or "").splitlines() if l.strip()]
+            rows.append((when, r["tag_name"], lines[0][:200] if lines else "(no notes)"))
+    if not batch or oldest < since:
+        break
+rows.sort()
+print(f"# llama.cpp: the {len(rows)} builds published from {since} to {until}\n")
+print("Oldest first: build, date (UTC), first line of its notes. Page of a build:"
+      " https://github.com/ggml-org/llama.cpp/releases/tag/<build>\n")
+if oldest and oldest >= since:
+    print(f"INCOMPLETE: nothing older than {oldest} could be read.\n")
+for when, tag, line in rows:
+    print(f"- {tag} ({when:%Y-%m-%d}): {line}")
+PY
+
 python3 - nixos-iac "$SINCE" "$UNTIL" > context/flake.md <<'PY' || fail "flake: cannot read" "flake : lecture impossible"
 import datetime, json, subprocess, sys
 repo, since, until = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -171,7 +204,7 @@ for r in ("k3s-iac", "nixos-iac", "labodeludo.dev", "aws-iac", "cloudflare-iac",
             out.append(x)
 json.dump(out, sys.stdout, ensure_ascii=False, indent=1)
 PY
-echo "$P: context ready ($(grep -c '^## ' context/bench-window.md) measurements, $(grep -c '^## ' context/flake.md) flake commits, $(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' context/renovate.json) Renovate PRs)"
+echo "$P: context ready ($(grep -c '^## ' context/bench-window.md) measurements, $(grep -c '^- ' context/llamacpp.md) llama.cpp builds, $(grep -c '^## ' context/flake.md) flake commits, $(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' context/renovate.json) Renovate PRs)"
 
 # --- the session --------------------------------------------------------------------
 prompt=$(sed -e "s/{date}/$DATE/g" -e "s/{start}/$START/g" -e "s/{week}/$WEEK/g" "$DIR/prompts/bob-thread.md")
