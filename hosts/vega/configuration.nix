@@ -27,13 +27,12 @@
 
   networking.hostName = "vega";
   # Routage par source pour la patte VLAN50 : voir modules/dual-homed-routing.nix.
-  # RTX 3050 6 Go (GA107, 10de:2584), put in on 2026-10-19: the 6 Go one that
-  # left luna, not luna's 8 Go GA106 2507 — same name, different card (see
-  # scripts/gpu-discovery.py). Held by the host, not passed through. Found by
-  # the gpu-discovery drift check the next morning. On nouveau until
-  # 2026-10-24, the NVIDIA driver since, for k3s (Frigate).
+  # RTX 3050 8 Go (GA106, 10de:2507), new, put in on 2026-12-24 with its PCIe
+  # power cable. It replaced the 6 Go one (GA107, 10de:2584), which went to
+  # luna: same name, different card (see scripts/gpu-discovery.py). Held by the
+  # host, on the NVIDIA driver, for k3s (Frigate, bge-m3, the voice).
   labo.gpus = [
-    { slot = "65:00.0"; id = "10de:2584"; audioId = "10de:2291"; model = "RTX 3050"; die = "GA107"; vram = "6 Go"; }
+    { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; }
   ];
 
   ## Same NVIDIA + container-toolkit setup as stella (see the comments there
