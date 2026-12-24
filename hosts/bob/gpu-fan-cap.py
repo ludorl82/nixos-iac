@@ -22,7 +22,7 @@ import sys
 import time
 
 BUS = b"00000000:65:00.0"
-CAP, BACK = 90, 78              # percent, Celsius
+CAP, BACK = 90, 74              # percent, Celsius
 HOT, COOL = 88, 82              # Celsius
 WARM, CALM = 75, 65             # Celsius
 CASE = 60                       # percent, all case fans together
@@ -111,7 +111,9 @@ def main():
     print("watching: fans under 90 %, 130 W", flush=True)
     while True:
         celsius, percent = temperature(), fan_speed()
-        if not held and percent >= CAP - 1:
+        # Not under BACK: fans just given back take seconds to slow down, and
+        # would be taken again at once.
+        if not held and percent >= CAP - 1 and celsius > BACK:
             hold(CAP)
             held = True
             print(f"fans held at {CAP} % ({celsius} C)", flush=True)
