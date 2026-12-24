@@ -87,8 +87,9 @@ let
   #   preparer  shut the arcades down (nobody plays at night; they start on
   #             demand), then move every other running guest to stella or
   #             vega, live (vm-evacuate). bob is left out: its RAM is the
-  #             chat's. Nothing is moved back: where a movable VM runs is
-  #             measured, not written (scripts/night/placement.py).
+  #             chat's. It names the guests that left (« deplaces: »): the
+  #             bench brings those back when it is done, through
+  #             modules/decision-retour.nix on stella and vega.
   #   etat      the guests still running here and the free RAM.
   # Exit 3 when an arcade would not stop: the bench then leaves luna alone.
   # A guest that could not move is said, not fatal: the bench runs beside it.
@@ -122,10 +123,13 @@ let
           exit 3
         fi
         fin=$(( $(date +%s) + 1500 ))
+        partis=
         for vm in $($V list --name); do
           echo "déplacement de $vm"
           sudo -n VM_EVAC_ONLY="stella vega" VM_EVAC_DEADLINE="$fin" vm-evacuate "$vm" 2>&1 | tail -n 2 || true
+          $V domstate "$vm" 2>/dev/null | grep -q running || partis="$partis $vm"
         done
+        echo "deplaces:$partis"
         etat
         ;;
       etat) etat ;;

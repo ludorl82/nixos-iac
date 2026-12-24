@@ -222,6 +222,7 @@
         "modules": [
           "bob-livekit-host",
           "caps-ctrl",
+          "decision-retour",
           "drift-check",
           "dual-homed-routing",
           "k3s-agent",
@@ -289,6 +290,7 @@
         "modules": [
           "bob-livekit-host",
           "caps-ctrl",
+          "decision-retour",
           "direct-link",
           "dual-homed-routing",
           "frigate-host",
@@ -316,6 +318,7 @@
         "modules": [
           "bob-livekit-host",
           "caps-ctrl",
+          "decision-retour",
           "direct-link",
           "dual-homed-routing",
           "frigate-host",
