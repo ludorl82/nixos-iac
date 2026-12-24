@@ -78,6 +78,59 @@ let
       *) echo "denied: bad action"; exit 1 ;;
     esac
   '';
+
+  # The decision models' bench (k3s-iac banc-modeles/veille_decision.py)
+  # measures on this host's CPU at night, and wants the machine to itself:
+  # its RAM for a 30 GB model, its cores for times that mean something. Its
+  # forced-command key can ONLY run this:
+  #   preparer  shut the arcades down (nobody plays at night; they start on
+  #             demand), then move every other running guest to stella or
+  #             vega, live (vm-evacuate). bob is left out: its RAM is the
+  #             chat's. Nothing is moved back: where a movable VM runs is
+  #             measured, not written (scripts/night/placement.py).
+  #   etat      the guests still running here and the free RAM.
+  # Exit 3 when an arcade would not stop: the bench then leaves luna alone.
+  # A guest that could not move is said, not fatal: the bench runs beside it.
+  # The stop is arcadeCtl's: through the guest agent, never a destroy.
+  decisionCtl = pkgs.writeShellScript "decision-ctl" ''
+    export PATH=/run/wrappers/bin:/run/current-system/sw/bin:$PATH
+    V="virsh -c qemu:///system"
+    set -- $SSH_ORIGINAL_COMMAND
+    etat() {
+      echo "domaines: $($V list --name | tr '\n' ' ')"
+      echo "memoire_libre_kib: $(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
+    }
+    case "$1" in
+      preparer)
+        for vm in arcade1 arcade2; do
+          $V domstate "$vm" 2>/dev/null | grep -q running || continue
+          echo "arrêt de $vm"
+          for _ in $(seq 30); do
+            $V qemu-agent-command "$vm" '{"execute":"guest-ping"}' >/dev/null 2>&1 && break
+            sleep 3
+          done
+          $V shutdown --mode agent "$vm" || echo "$vm : l'agent ne répond pas"
+          for _ in $(seq 60); do
+            $V domstate "$vm" 2>/dev/null | grep -q running || break
+            sleep 3
+          done
+        done
+        if $V list --name | grep -qE '^arcade[12]$'; then
+          echo "une arcade roule encore"
+          etat
+          exit 3
+        fi
+        fin=$(( $(date +%s) + 1500 ))
+        for vm in $($V list --name); do
+          echo "déplacement de $vm"
+          sudo -n VM_EVAC_ONLY="stella vega" VM_EVAC_DEADLINE="$fin" vm-evacuate "$vm" 2>&1 | tail -n 2 || true
+        done
+        etat
+        ;;
+      etat) etat ;;
+      *) echo "usage: preparer | etat"; exit 2 ;;
+    esac
+  '';
 in
 {
   imports = [
@@ -424,6 +477,9 @@ in
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKpNvsPeiWBsV3L7Uag841gntGP5uMoV9wUUlRVh0e4E ludorl82@bastion"
       # Home Assistant's arcade on/off key — forced to arcadeCtl, nothing else.
       ''command="${arcadeCtl}",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKBocb48e6XhUxLWty8xn9bILez9/joEYwTt2oEnLNS4 ha-arcade-ctl@automatron''
+      # The model bench's orchestrator (k3s-iac banc-modeles/), the key it
+      # already uses on bob, forced here to decisionCtl above: preparer / etat.
+      ''command="${decisionCtl}",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAl9JPVsemSeUyCLlqBtee29AKfBEpisrLqX5i3DS1sJ banc-modeles@k3s''
     ];
   };
   security.sudo.wheelNeedsPassword = false;

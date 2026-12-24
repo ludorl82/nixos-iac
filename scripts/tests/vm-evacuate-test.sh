@@ -155,6 +155,15 @@ reset; rm "$ROOT/peer-"*; out=$(run coquille); rc=$?
 [ $rc = 1 ] && ok "no peer: exit 1" || bad "exit $rc: $out"
 [ -z "$(moves)" ] && ok "no move" || bad "moves: $(moves)"
 
+say "VM_EVAC_ONLY: only the peers named, in the usual order"
+reset; rm "$ROOT/cable-out"; out=$(VM_EVAC_ONLY="stella vega" run robin); rc=$?
+[ $rc = 0 ] && ok "exit 0" || bad "exit $rc: $out"
+[ "$(moves)" = "vm-move robin vega detached=1" ] && ok "to vega (most RAM), not luna on the cable" || bad "moves: $(moves)"
+reset; touch "$ROOT/refuse-vega"; out=$(VM_EVAC_ONLY="stella vega" run robin)
+[ "$(moves | tail -n 1)" = "vm-move robin stella detached=1" ] && ok "vega refuses: stella" || bad "moves: $(moves)"
+reset; touch "$ROOT/refuse-vega" "$ROOT/refuse-stella"; out=$(VM_EVAC_ONLY="stella vega" run robin); rc=$?
+[ $rc = 1 ] && ! moves | grep -q luna && ok "both refuse: it stays, luna never asked" || bad "exit $rc, moves: $(moves)"
+
 say "not running here: nothing to do"
 reset; rm "$ROOT/running"; out=$(run win11); rc=$?
 [ $rc = 0 ] && ok "exit 0" || bad "exit $rc: $out"
