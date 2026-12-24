@@ -541,7 +541,6 @@ in
   };
   networking.firewall.extraCommands = ''
     # arcade VNC proxies: LAN (VLAN10/50) + WireGuard sources only, IPv4.
-    #
     for net in 172.16.10.0/23 192.168.50.0/23 10.200.0.0/24; do
       iptables -A nixos-fw -p tcp -s "$net" --dport 5901 -j nixos-fw-accept
       iptables -A nixos-fw -p tcp -s "$net" --dport 5902 -j nixos-fw-accept
