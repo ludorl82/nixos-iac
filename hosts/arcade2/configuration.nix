@@ -187,8 +187,8 @@ in
     };
   };
   networking.firewall.extraCommands = ''
-    # LAN + VPN (WireGuard 10.200.0.0/24 + IPsec mobile 10.168.50.0/24), IPv4.
-    for net in 172.16.10.0/23 192.168.50.0/23 10.200.0.0/24 10.168.50.0/24; do
+    # LAN + WireGuard (10.200.0.0/24), IPv4.
+    for net in 172.16.10.0/23 192.168.50.0/23 10.200.0.0/24; do
       iptables -A nixos-fw -p tcp -s "$net" --dport 5900 -j nixos-fw-accept
     done
   '';

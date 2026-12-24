@@ -282,7 +282,7 @@ in
     networking.firewall.extraCommands = lib.concatStrings (lib.mapAttrsToList (_: h: ''
       iptables -A nixos-fw -p tcp -s ${h.address} --dport 49152:49215 -j nixos-fw-accept
     '') peers) + lib.concatStrings (lib.mapAttrsToList (_: port: ''
-      for net in 172.16.10.0/23 192.168.50.0/23 10.200.0.0/24 10.168.50.0/24; do
+      for net in 172.16.10.0/23 192.168.50.0/23 10.200.0.0/24; do
         iptables -A nixos-fw -p tcp -s "$net" --dport ${toString port} -j nixos-fw-accept
       done
     '') cfg.vncProxies);
