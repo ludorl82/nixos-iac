@@ -364,6 +364,29 @@ in
     modesetting.enable = true;
     nvidiaSettings = false;
   };
+  # Card 1 (65:00.0) runs hot, and from about 93 % its fans hit the card below
+  # (Ludo, 2026-12-24): the bench took it to 94 C and 99 %. This holds them at
+  # 90 %, the card at 130 W, and speeds the case fans up while it is hot; the
+  # rules are in the script. Measured the same day, a bench-like load on the
+  # three 3060s, prompts read per second (writing does not change, 36.9/s):
+  #   170 W, card still cool, case fans full   2759   cannot last
+  #   130 W, case fans full (5300 RPM)         2611   86 C, holds
+  #   130 W, case fans at 60 % (3000 RPM)      2618   84 C, holds: this one
+  #   130 W, case fans standard                2350   88 C, falls to 100 W
+  # Limiting the two other cards as well gained nothing.
+  # To remove once the card has more room.
+  systemd.services.gpu-fan-cap = {
+    description = "Keep the fans of the hot RTX 3060 (65:00.0) at 90 % or less";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "llama-qwen4.service" ];
+    environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py}";
+      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py} release";
+      Restart = "always";
+      RestartSec = 5;
+    };
+  };
   hardware.nvidia-container-toolkit.enable = true;
   # k3s only auto-registers the `nvidia` containerd runtime if it finds
   # nvidia-container-runtime on its PATH at startup; the runtime binaries
