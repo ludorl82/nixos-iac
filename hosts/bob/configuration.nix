@@ -369,10 +369,13 @@ in
   # 90 %, the card at 130 W, and speeds the case fans up while it is hot; the
   # rules are in the script. Measured the same day, a bench-like load on the
   # three 3060s, prompts read per second (writing does not change, 36.9/s):
-  #   170 W, card still cool, case fans full   2759   cannot last
-  #   130 W, case fans full (5300 RPM)         2611   86 C, holds
-  #   130 W, case fans at 60 % (3000 RPM)      2618   84 C, holds: this one
+  #   170 W, card still cool, case fans full   2759   cannot last: 91 C in 5 min
+  #                                                   even with its fans at 100 %
+  #   130 W, case fans full (5300 RPM)         2620   15 min: 85 C, never slowed
+  #   130 W, case fans at 60 % (3000 RPM)      2540   15 min: 88 C from the 7th,
+  #                                                   then in and out of 100 W
   #   130 W, case fans standard                2350   88 C, falls to 100 W
+  # Two minutes of load are not enough to tell: 60 % looked fine that way.
   # Limiting the two other cards as well gained nothing.
   # To remove once the card has more room.
   systemd.services.gpu-fan-cap = {

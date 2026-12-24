@@ -25,7 +25,7 @@ BUS = b"00000000:65:00.0"
 CAP, BACK = 90, 74              # percent, Celsius
 HOT, COOL = 88, 82              # Celsius
 WARM, CALM = 75, 65             # Celsius
-CASE = 60                       # percent, all case fans together
+CASE = 100                      # percent, all case fans together; 60 is not enough
 WATTS, LOW = 130_000, 100_000   # milliwatts; 170 W by default, 100 W at least
 
 nvml = ctypes.CDLL("/run/opengl-driver/lib/libnvidia-ml.so.1")
