@@ -364,6 +364,30 @@ in
     modesetting.enable = true;
     nvidiaSettings = false;
   };
+  # Card 1 (65:00.0) runs hot, and above 90 % its fans hit the card below
+  # (Ludo, 2026-12-24). The bench took it to 94 C and 99 %, about 20 C above
+  # the b5:00.0 card. The case fans do not help: 1000 -> 5300 RPM changed
+  # nothing on it (74 C both ways, about 85 W, 2026-12-24). So the card itself
+  # does less: 100 W is the lowest limit it takes (170 by default), and it
+  # slows down from 75 C (83 by default). The target alone is not enough, the
+  # bench overshot the default one by 10 C. To remove once the card has room.
+  # Persistence, or the limits go when the last program leaves the card (the
+  # bench stops the chat server). Picked by slot: the index can change.
+  systemd.services.gpu-card1-limit = {
+    description = "Limit the hot RTX 3060 (65:00.0) to keep its fans under 90 %";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "llama-qwen4.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      smi=${config.hardware.nvidia.package.bin}/bin/nvidia-smi
+      $smi -i 00000000:65:00.0 -pm 1
+      $smi -i 00000000:65:00.0 -pl 100
+      $smi -i 00000000:65:00.0 -gtt 75
+    '';
+  };
   hardware.nvidia-container-toolkit.enable = true;
   # k3s only auto-registers the `nvidia` containerd runtime if it finds
   # nvidia-container-runtime on its PATH at startup; the runtime binaries
