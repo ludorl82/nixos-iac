@@ -19,11 +19,12 @@
 ## The scheduler is NOT told to avoid this node (no taint) — a taint would
 ## only waste the idle capacity.
 ##
-## TWO CARDS, both for the guests: a GTX 1650 (TU116, 17:00.0) for arcade1
-## and a GTX 1660 (TU116, 65:00.0) for arcade2, vfio-bound with all four
-## functions of each (GPU, audio, USB, UCSI). The host has no NVIDIA card and
-## no NVIDIA driver, and is not a k3s GPU node: its RTX 3050 8GB (b4:00.0)
-## came out for bob. win11 runs without a card, always on, on bob or here.
+## TWO CARDS for the guests: a GTX 1650 (TU116, 17:00.0) for arcade1 and a
+## GTX 1660 (TU116, 65:00.0) for arcade2, vfio-bound with all four functions of
+## each (GPU, audio, USB, UCSI). Since 2026-12-24 a third card, vega's RTX 3050
+## 6GB (b4:00.0), is the host's own, on the NVIDIA driver and labelled
+## gpu=nvidia. The 8GB RTX 3050 that was there before went to bob. win11 runs
+## without a card, always on, on bob or here.
 ## The host's screen is the onboard ASPEED VGA (03:00.0), the same output the
 ## BMC's iKVM captures. (From 2026-10-04 to 10-08 the host had no NVIDIA card:
 ## the 8GB was arcade1's, and the 6GB had left for vega.)
@@ -301,6 +302,30 @@ in
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2188"; audioId = "10de:1aeb"; model = "GTX 1650"; die = "TU116"; vram = "4 Go"; passthrough = true; }
     { slot = "65:00.0"; id = "10de:2184"; audioId = "10de:1aeb"; model = "GTX 1660"; die = "TU116"; vram = "6 Go"; passthrough = true; }
+    # The host's own card, not passed through: vega's 6 GB RTX 3050.
+    { slot = "b4:00.0"; id = "10de:2584"; audioId = "10de:2291"; model = "RTX 3050"; die = "GA107"; vram = "6 Go"; }
+  ];
+
+  ## The NVIDIA driver for that card, to try the decision models on it (labo
+  ## gpu-redistribution-plan.md). The two guest cards are bound to vfio-pci by
+  ## id in the initrd, so this driver never touches them. Same setup as vega
+  ## (the two PATH traps are explained on stella).
+  nixpkgs.config.allowUnfree = true;
+  hardware.graphics.enable = true;
+  services.xserver.videoDrivers = [ "nvidia" ];
+  hardware.nvidia = {
+    package = import ../../modules/nvidia-driver.nix {
+      inherit (config.boot.kernelPackages) nvidiaPackages;
+    };
+    open = false;
+    modesetting.enable = true;
+    nvidiaSettings = false;
+  };
+  hardware.nvidia-container-toolkit.enable = true;
+  systemd.services.k3s.path = [
+    pkgs.nvidia-container-toolkit.tools
+    pkgs.nvidia-container-toolkit
+    pkgs.runc
   ];
 
   boot.kernelParams = [
@@ -411,8 +436,11 @@ in
   # host (the module handles server address, token, firewall). No node taint —
   # the game-mode cordon keeps new pods off during a gaming session.
   #
+  # --node-label only applies at first registration: luna gets it once by hand
+  # (`kubectl label node luna gpu=nvidia`); the flag keeps a reinstall labelled.
   services.k3s.extraFlags = [
     "--node-ip=172.16.10.140"
+    "--node-label=gpu=nvidia"
   ];
 
   # GAME MODE: cordon stella while a gaming VM runs, and return it to the
