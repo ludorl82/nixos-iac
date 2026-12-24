@@ -364,29 +364,28 @@ in
     modesetting.enable = true;
     nvidiaSettings = false;
   };
-  # Card 1 (65:00.0) runs hot, and above 90 % its fans hit the card below
-  # (Ludo, 2026-12-24). The bench took it to 94 C and 99 %, about 20 C above
-  # the b5:00.0 card. The case fans do not help: 1000 -> 5300 RPM changed
-  # nothing on it (74 C both ways, about 85 W, 2026-12-24). So the card itself
-  # does less: 100 W is the lowest limit it takes (170 by default), and it
-  # slows down from 75 C (83 by default). The target alone is not enough, the
-  # bench overshot the default one by 10 C. To remove once the card has room.
-  # Persistence, or the limits go when the last program leaves the card (the
-  # bench stops the chat server). Picked by slot: the index can change.
-  systemd.services.gpu-card1-limit = {
-    description = "Limit the hot RTX 3060 (65:00.0) to keep its fans under 90 %";
+  # Card 1 (65:00.0) runs hot, and from about 93 % its fans hit the card below
+  # (Ludo, 2026-12-24): the bench took it to 94 C and 99 %. This holds them at
+  # 90 %, the card at 130 W, and speeds the case fans up while it is hot; the
+  # rules are in the script. Measured the same day, a bench-like load on the
+  # three 3060s, prompts read per second (writing does not change, 36.9/s):
+  #   170 W, card still cool, case fans full   2759   cannot last
+  #   130 W, case fans full (5300 RPM)         2611   86 C, holds
+  #   130 W, case fans at 60 % (3000 RPM)      2618   84 C, holds: this one
+  #   130 W, case fans standard                2350   88 C, falls to 100 W
+  # Limiting the two other cards as well gained nothing.
+  # To remove once the card has more room.
+  systemd.services.gpu-fan-cap = {
+    description = "Keep the fans of the hot RTX 3060 (65:00.0) at 90 % or less";
     wantedBy = [ "multi-user.target" ];
     before = [ "llama-qwen4.service" ];
+    environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
     serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py}";
+      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py} release";
+      Restart = "always";
+      RestartSec = 5;
     };
-    script = ''
-      smi=${config.hardware.nvidia.package.bin}/bin/nvidia-smi
-      $smi -i 00000000:65:00.0 -pm 1
-      $smi -i 00000000:65:00.0 -pl 100
-      $smi -i 00000000:65:00.0 -gtt 75
-    '';
   };
   hardware.nvidia-container-toolkit.enable = true;
   # k3s only auto-registers the `nvidia` containerd runtime if it finds
