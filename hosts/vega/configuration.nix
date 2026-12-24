@@ -17,7 +17,7 @@
 ## the console of.
 { config, pkgs, ... }:
 {
-  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-client.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ];
+  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-client.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ../../modules/decision-retour.nix ];
   ## gpu=nvidia since 2026-10-24, for Frigate (k3s-iac frigate/ prefers
   ## luna, stella and vega over bob, whose cards are Ollama's). --node-label
   ## only takes effect at first registration: vega was registered without
