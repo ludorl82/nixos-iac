@@ -81,10 +81,30 @@ def bmc(*raw):
     return done.returncode == 0
 
 
+def case_duty(zone):
+    """What the BMC says a zone runs at, in percent; None if it does not answer."""
+    done = subprocess.run([os.environ["IPMITOOL"], "raw", "0x30", "0x70", "0x66", "0x00", zone],
+                          capture_output=True, text=True, timeout=20)
+    return int(done.stdout, 16) if done.returncode == 0 and done.stdout.strip() else None
+
+
 def case_fast():
-    # Full mode first: in the others the board overwrites the duty.
-    return (bmc("0x30", "0x45", "0x01", "0x01") and
-            all([bmc("0x30", "0x70", "0x66", "0x01", zone, str(CASE)) for zone in ("0x00", "0x01")]))
+    # Full mode first: in the others the board overwrites the duty. It takes a
+    # moment to apply, at 100 %, and would erase a duty sent at once: zone 0 ran
+    # a whole load at 100 % that way (2026-12-24). So wait, then read it back;
+    # on False the loop tries again.
+    zones = ("0x00", "0x01")
+    if not bmc("0x30", "0x45", "0x01", "0x01"):
+        return False
+    time.sleep(1)
+    if not all([bmc("0x30", "0x70", "0x66", "0x01", zone, str(CASE)) for zone in zones]):
+        return False
+    time.sleep(1)
+    duties = [case_duty(zone) for zone in zones]
+    if duties != [CASE, CASE]:
+        print(f"case fans at {duties}, not {CASE} %: again", flush=True)
+        return False
+    return True
 
 
 def case_standard():
