@@ -22,7 +22,7 @@ setup() { # setup <case> <entries>
     git clone -q --bare "$W/r" "$W/gh/$d.git"; rm -rf "$W/r"
   done
   { echo "# Queue"; for i in $(seq 1 "$2"); do printf '\n## 2026-12-25 · entry %s\n- Affirmation : x\n' "$i"; done; } > "$W/seed/nuit/incertitudes.md"
-  echo doc > "$W/seed/current-state.md"; echo traps > "$W/seed/nuit/pieges.md"
+  { echo doc; seq -s ' ' 1 3000; echo; echo end; } > "$W/seed/current-state.md"; echo traps > "$W/seed/nuit/pieges.md"
   git init -q -b master "$W/seed"; git -C "$W/seed" add .; git -C "$W/seed" commit -q -m seed
   git clone -q --bare "$W/seed" "$W/gh/labo.git"
   printf '#!/bin/sh\nexit 0\n' > "$W/home/.local/bin/ssh"
@@ -39,6 +39,10 @@ open(W+"/n", "w").write(str(n+1))
 plan = open(W+"/plan").read().split(); what = plan[min(n, len(plan)-1)]
 prompt = json.load(open(os.environ["OPENCODE_CONFIG"]))["agent"]["queue"]["prompt"]
 mx = int(re.search(r"at most (\d+) entries", prompt).group(1))
+r = open("readable/current-state.md").read().splitlines()
+doc = open("labo/current-state.md").read().split("\\n")
+back = "".join(l.split(": ", 1)[1] for l in r if re.match(r"L2\\.\\d+: ", l))
+open(W+"/readable", "w").write("yes" if max(map(len, r)) < 1000 and back == doc[1] and "L4: end" in r else "no")
 open(W+"/sizes", "a").write(f"{mx} ")
 today = datetime.date.today().isoformat()
 f = "labo/nuit/incertitudes.md"
@@ -68,6 +72,7 @@ run() { # run <plan> [VAR=value…]
 echo "night-queue.sh"
 setup all 14; run ok
 chk "14 entries: batches of 6, 6, 2, each pushed, green" '[ $rc = 0 ] && [ "$sizes" = "6 6 2 " ] && [ $commits = 3 ] && [ $left = 0 ] && grep -q status=up "$W/curl"'
+chk "the model gets every long line whole, folded and numbered" '[ "$(cat "$W/readable")" = yes ]'
 setup leave 8; run leave
 chk "entries left with today's note are not handled twice" '[ $rc = 0 ] && [ "$sizes" = "6 2 " ] && [ $left = 8 ]'
 setup silent 6; run "silent ok"
