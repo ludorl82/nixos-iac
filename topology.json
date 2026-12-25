@@ -225,6 +225,7 @@
           "decision-retour",
           "drift-check",
           "dual-homed-routing",
+          "frigate-host",
           "k3s-agent",
           "kiosk-capture",
           "labo-gpus",
