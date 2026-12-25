@@ -23,7 +23,7 @@
 ## GTX 1660 (TU116, 65:00.0) for arcade2, vfio-bound with all four functions of
 ## each (GPU, audio, USB, UCSI). Since 2026-12-24 a third card, vega's RTX 3050
 ## 6GB (b4:00.0), is the host's own, on the NVIDIA driver and labelled
-## gpu=nvidia. The 8GB RTX 3050 that was there before went to bob. win11 runs
+## gpu=nvidia, for Frigate and bge-m3 only since 2026-12-25 (k3s-iac). The 8GB RTX 3050 that was there before went to bob. win11 runs
 ## without a card, always on, on bob or here.
 ## The host's screen is the onboard ASPEED VGA (03:00.0), the same output the
 ## BMC's iKVM captures. (From 2026-10-04 to 10-08 the host had no NVIDIA card:
@@ -146,6 +146,8 @@ in
     ../../modules/k3s-agent.nix
     # Bob's phone line: the bob-livekit pod may run here (SIP from robin).
     ../../modules/bob-livekit-host.nix
+    # Frigate is pinned here since 2026-12-25 (k3s-iac frigate/): its ports.
+    ../../modules/frigate-host.nix
     # Replaces the old PowerShell NUT client at C:\Scripts\nut-monitor.ps1.
     # stella is on the rolling rack's CyberPower LX1500GU, whose USB cable
     # goes into bob — so stella is an upsmon SECONDARY of bob, exactly like
