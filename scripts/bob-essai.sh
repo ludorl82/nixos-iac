@@ -95,7 +95,9 @@ git clone -q --depth 1 --branch dev "$GH/labodeludo.dev.git" site 2>&1 \
 [ -f site/scripts/essai-from-banc.py ] \
   || fail "the site has no scripts/essai-from-banc.py" "le site n'a pas scripts/essai-from-banc.py"
 
-# only_own_files <id>: every path on stdin is one of that test's own files.
+# only_own_files <id>: every path on stdin is one of that test's own files, or
+# the registry of official model names, which the site's script refreshes from
+# the bench's bucket each time it builds a test.
 only_own_files() {
   local c
   while IFS= read -r c; do
@@ -103,6 +105,7 @@ only_own_files() {
       "scripts/essais/$1.json"|"src/content/casts/essai-$1.md"|"src/content/casts-en/essai-$1.md") ;;
       "public/casts/essai-$1.cast"|"public/casts/essai-$1-narrow.cast") ;;
       "public/casts/essai-$1-en.cast"|"public/casts/essai-$1-en-narrow.cast") ;;
+      "src/data/banc-modeles.json") ;;
       *) echo "$c"; return 1 ;;
     esac
   done
@@ -220,7 +223,7 @@ echo "$P: $total waiting; tonight: $choice"
           "essai-from-banc a échoué pour $id"
 cat "$scratch/build-essai.log"
 
-# Only the test's own eight files may have appeared.
+# Only the test's own eight files and the name registry may have changed.
 changes=$(git -C site status --porcelain -uall | sed 's/^...//')
 [ -n "$changes" ] || fail "nothing was written for $id" "rien d'écrit pour $id"
 odd=$(only_own_files "$id" <<<"$changes") \
@@ -237,6 +240,8 @@ title="Test: $id, from the bench"
   printf 'A test built from the bench, untouched: `scripts/essai-from-banc.py %s`.\n\n' "$choice"
   printf '%s\n\n' "\`$summary\`"
   printf 'The data file, four casts (two languages, two widths) and two pages. '
+  grep -qx 'src/data/banc-modeles.json' <<<"$changes" \
+    && printf 'Also the official model names, refreshed from the bench. '
   printf 'No model wrote any of it: the pages are templates filled with the bench figures, '
   printf 'and the answer in the cast is the one the bench captured.\n\n'
   printf 'Pages: `/casts/essai-%s/` and `/en/casts/essai-%s/`.\n\n' "$id" "$id"
