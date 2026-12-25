@@ -24,6 +24,9 @@
   # pfSense) IPMI-powers everything back on when the mains return.
   systemd.shutdown."nut-killpower" =
     lib.mkForce (pkgs.writeShellScript "nut-killpower-disabled" "exit 0");
+  # nixpkgs ships its own killpower unit, which runs `upsdrvctl shutdown` on
+  # the same POWERDOWNFLAG: without this the opt-out above opts out of nothing.
+  systemd.services.ups-killpower.enable = lib.mkForce false;
 
   # Fire the low-battery cascade at 50 % instead of the unit's 10 %: with
   # outlets staying hot (no killpower), the remaining half feeds the four
