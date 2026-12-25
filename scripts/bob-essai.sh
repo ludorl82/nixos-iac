@@ -229,6 +229,11 @@ changes=$(git -C site status --porcelain -uall | sed 's/^...//')
 odd=$(only_own_files "$id" <<<"$changes") \
   || fail "file not allowed: $odd — nothing published" "fichier hors permis : $odd — rien n'est publié"
 
+# Staged before the build: run_guards rewinds the tracked files to the index,
+# which would undo the registry's update.
+# shellcheck disable=SC2086
+git -C site add -- $changes
+
 run_guards
 
 summary=$(grep -m1 "^scripts/essais/" "$scratch/build-essai.log" || true)
@@ -251,8 +256,6 @@ title="Test: $id, from the bench"
 } > "$scratch/body.md"
 
 git -C site checkout -q -b "essai/$id"
-# shellcheck disable=SC2086
-git -C site add -- $changes
 git -C site -c user.name="Bob (le banc)" -c user.email="labo@labo.invalid" \
   commit -q -m "$title" || fail "commit failed" "commit impossible"
 

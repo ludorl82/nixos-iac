@@ -35,8 +35,10 @@ if "--list" in sys.argv:
     print("new"); sys.exit()
 os.makedirs("scripts/essais", exist_ok=True)
 open("scripts/essais/new.json", "w").write("{}")
+open("src/data/banc-modeles.json", "w").write('{"new": {"nom": "New"}}')
 print("scripts/essais/new.json: ok")
 PY
+  mkdir -p "$W/seed/src/data"; echo '{}' > "$W/seed/src/data/banc-modeles.json"
   gitq add . && gitq commit -qm dev && gitq push -q "$W/labodeludo.dev.git" dev
   gitq checkout -q -b essai/old
   mkdir -p "$W/seed/scripts/essais"; echo '{}' > "$W/seed/scripts/essais/old.json"
@@ -130,6 +132,9 @@ say "no PR left open: the usual night"
 world usual; run
 has gh.log "pr merge https://x/pull/9" "the new test is merged"
 has kuma.log "status=up" "Kuma up"
+# The build rewinds what it rewrote itself; the registry is part of the test.
+git -C "$W/labodeludo.dev.git" show essai/new:src/data/banc-modeles.json > "$W/registry"
+has registry '"nom": "New"' "the refreshed name registry is in the pushed branch"
 world newfails; echo new > "$W/bad"; run
 has gh.log "--draft" "a new test that fails is a draft"
 has home/.local/state/bob-essai/last-night " open" "recorded as open"
