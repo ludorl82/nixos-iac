@@ -115,7 +115,7 @@ for name in sorted(hosts):
     # hors-IaC hardware, derived only from what this host's config touches:
     # a ups-master host has a UPS on its USB port; nas-wake or an NFS mount
     # means the NAS (the join merges external:nas with the k3s layer's)
-    if "ups-master" in modules:
+    if "ups-master" in modules or "ups-rolling-rack" in modules:
         nodes.append({"id": f"external:ups-{name}", "kind": "external",
                       "label": f"ups ({name})", "layer": "external",
                       "source": conf_rel, "meta": {"via": "ups-master"}})

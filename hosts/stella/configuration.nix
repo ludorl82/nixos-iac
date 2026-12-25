@@ -15,7 +15,7 @@
 ## systemd-networkd VLAN10 config (proven pattern), static 172.16.10.98.
 { config, lib, pkgs, ... }:
 {
-  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-client.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ../../modules/decision-retour.nix ];
+  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-rolling-rack.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ../../modules/decision-retour.nix ];
 
   ## --node-label only takes effect at first registration (the rename makes
   ## this a fresh `stella` node). No taint any more: the dedicated=frigate
