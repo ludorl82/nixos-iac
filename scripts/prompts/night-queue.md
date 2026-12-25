@@ -26,7 +26,12 @@ the claim (`- Affirmation :`), the verdict of qwen4 (the night's local model,
 wrote nothing (`- Pas écrit parce que :`). A claim that starts with « [tableau,
 ligne <row>] <column> : » is ONE CELL of a table: the brackets and the column name
 say where it stands, only what follows is the document's text. Handle **at most {max} entries, oldest
-first** (the order of the file).
+first** (the order of the file), then stop: another session, with a fresh context, takes the
+rest. Skip, without counting it, any entry that already carries a « - file (…) : » line
+with today's date ({date}): an earlier session of this morning has handled it.
+
+Your context is limited. Search first (grep), then read only the lines you need
+(offset and limit). Never read `labo/current-state.md` or `labo/history.md` whole.
 
 For each entry, check in the repos. **The code is the authority, not the
 comments**, nor qwen4's opinion: the night has already been wrong, for example by
@@ -60,7 +65,8 @@ You conclude "qwen4 was wrong" only if EVERY value is confirmed and nothing is m
   check on a machine): leave the entry, and add below it a line
   « - file ({date}) : » that says, in French, what is missing. An entry that already
   carries such a line from an earlier day (« - file (…) : », or « - Opus (…) : » before
-  2026-12-12) and where nothing has changed: leave it as it is.
+  2026-12-12) and where nothing has changed: change only its parenthesis, to
+  « - file (<first date>, revu {date}) : » — that is what tells the next session you saw it.
 - **An entry with `- Vérification mécanique (sans modèle) :`** does not come from qwen4
   but from a script: a value of the document found in no repo, one character away
   from a value that is there. If it is an error of the document, fix it. If it is a

@@ -34,6 +34,16 @@
 # lease and B taking it. flock does not queue in order: if it wins the lock
 # before B, B waits for it instead, and the night ends at the same time.
 #
+# IN BATCHES (2026-12-25). One session for the whole queue filled its context: with
+# 24 entries it reached 165k tokens after 30 min, OpenCode compacted the
+# conversation, the next answer hit the 32,000-token output cap, and the session
+# ended with rc=0 and no report. The script called that « no change » and went green.
+# Now each session settles NIGHT_QUEUE_BATCH entries in a fresh context, and each
+# batch is committed and pushed as soon as it is done. A batch only counts if its
+# report ends with the summary line AND the number of pending entries went down;
+# otherwise its edits are dropped and it runs again, half the size. Entries still
+# pending at the end (under the NIGHT_QUEUE_MAX cap) = red.
+#
 # Launched by Cronicle (« qwen4 : la file de la nuit ») through a forced-command key
 # on the console: run-from-master.sh night-queue.sh (labo-opus-file.sh until
 # 2026-12-12).
@@ -43,11 +53,13 @@
 #
 # Settings (environment variables, for trials):
 #   NIGHT_QUEUE_MAX       entries handled per run (40)
-#   NIGHT_QUEUE_MINUTES   maximum length of the session, in minutes (100)
-#   NIGHT_QUEUE_STEPS     step cap of the session (400)
+#   NIGHT_QUEUE_BATCH     entries per session (6)
+#   NIGHT_QUEUE_MINUTES   everything ends this many minutes after the launch, waits
+#                         included (170: under the 3 h limit of the Cronicle event)
+#   NIGHT_QUEUE_BATCH_MINUTES  maximum length of one session (45)
+#   NIGHT_QUEUE_STEPS     step cap of a session (400)
 #   NIGHT_QUEUE_WAIT      maximum wait for the night's turn, then for bob's lease, in
-#                         minutes (60: with the 100-min session, under the 3 h limit of
-#                         the Cronicle event)
+#                         minutes (60)
 #   NIGHT_STATE_DIR       the night's state dir, where turn.lock lives
 #   NIGHT_QUEUE_PUSH      0 = do everything but the push (trial); 1 by default
 #   NIGHT_QUEUE_URL       qwen4's OpenAI API (http://bob.tptpt.in:11434/v1)
@@ -55,7 +67,10 @@ set -uo pipefail
 export PATH="$HOME/.local/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
 P=night-queue
 MAX="${NIGHT_QUEUE_MAX:-40}"
-MINUTES="${NIGHT_QUEUE_MINUTES:-100}"
+BATCH="${NIGHT_QUEUE_BATCH:-6}"
+MINUTES="${NIGHT_QUEUE_MINUTES:-170}"
+BATCH_MINUTES="${NIGHT_QUEUE_BATCH_MINUTES:-45}"
+end=$(( $(date +%s) + MINUTES * 60 ))
 STEPS="${NIGHT_QUEUE_STEPS:-400}"
 PUSH="${NIGHT_QUEUE_PUSH:-1}"
 WAIT="${NIGHT_QUEUE_WAIT:-60}"
@@ -111,7 +126,7 @@ fi
 for d in "${REPOS[@]}"; do
   git clone -q --depth 1 "$GH/$d.git" "$d" 2>&1 || fail "could not clone $d"
 done
-echo "$P: $before entries in the queue; at most $MAX this morning"
+echo "$P: $before entries in the queue; at most $MAX this morning, $BATCH per session"
 
 # bob: wait until someone else's lease (the night's) is released or expired, then take ours
 other_lease() { ssh -n -o BatchMode=yes -o ConnectTimeout=10 "${LEASE_HOST:-bob}" \
@@ -122,11 +137,14 @@ while holder=$(other_lease) && [ -n "$holder" ]; do
   echo "$P: bob is held by « $holder »; waiting"; sleep 60
 done
 "$LEASE" wait 30 "$URL" || fail "qwen4 ne répond pas sur $URL"
-"$LEASE" take $(( MINUTES + 10 )) "$HOLDER" && lease_taken=1 || echo "$P: lease not taken (carrying on)"
+"$LEASE" take $(( (end - $(date +%s)) / 60 + 10 )) "$HOLDER" && lease_taken=1 || echo "$P: lease not taken (carrying on)"
 
-prompt=$(sed -e "s/{max}/$MAX/g" -e "s/{date}/$(date +%F)/g" "$DIR/prompts/night-queue.md")
 "$NIGHT/oc-template.sh" seed "$TEMPLATE" "$H" || true
-python3 - "$H/oc.json" "$prompt" "$URL" "$STEPS" <<'PY' || fail "configuration OpenCode impossible"
+TODAY=$(date +%F)
+write_config() { # write_config <entries this session may handle>
+  local prompt
+  prompt=$(sed -e "s/{max}/$1/g" -e "s/{date}/$TODAY/g" "$DIR/prompts/night-queue.md")
+  python3 - "$H/oc.json" "$prompt" "$URL" "$STEPS" <<'PY'
 import json, sys
 out, prompt, url, steps = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 off = ["bash", "write", "patch", "list", "todowrite", "todoread", "webfetch", "websearch", "codesearch",
@@ -143,13 +161,31 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
                            "glob": "allow", "edit": "allow"}}}}
 json.dump(cfg, open(out, "w"), indent=1)
 PY
-out="$H/session.jsonl"
-( cd "$scratch" && HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" \
-    XDG_STATE_HOME="$H/.local/state" OPENCODE_CONFIG="$H/oc.json" OPENCODE_DISABLE_AUTOUPDATE=1 \
-    "$NIGHT/memory-guard.sh" 6144 timeout "${MINUTES}m" opencode run --format json --agent queue \
-    "Settle the queue now, then end with the report." < /dev/null > "$out" 2> "$H/session.err" )
-rc=$?
-report=$(python3 -c 'import json,sys
+}
+
+# Entries nobody has looked at today: a settled entry is gone, one that stays
+# carries a « - file (... <today>) : » line (see the prompt).
+pending() {
+  awk -v today="$TODAY" '
+    /^## / { n += open; open = 1; next }
+    /^ *- (file|Opus) \(/ && index($0, today) { open = 0 }
+    END { print n + open }' "$F"
+}
+left() { grep -c '^## ' "$F" || true; }
+
+# run_batch <entries> <minutes>: one session. 0 = done and pushed (or committed,
+# without push); 1 = nothing usable, labo put back as it was, the reason in $why.
+why=""
+run_batch() {
+  local out="$H/session.jsonl" rc report steps_run changes c ok p d summary was now
+  was=$(pending)
+  write_config "$1" || fail "configuration OpenCode impossible"
+  ( cd "$scratch" && HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" \
+      XDG_STATE_HOME="$H/.local/state" OPENCODE_CONFIG="$H/oc.json" OPENCODE_DISABLE_AUTOUPDATE=1 \
+      "$NIGHT/memory-guard.sh" 6144 timeout "${2}m" opencode run --format json --agent queue \
+      "Settle the queue now, then end with the report." < /dev/null > "$out" 2> "$H/session.err" )
+  rc=$?
+  report=$(python3 -c 'import json,sys
 txt=[]
 for l in open(sys.argv[1]):
     try: e=json.loads(l)
@@ -157,48 +193,75 @@ for l in open(sys.argv[1]):
     p=e.get("part") or {}
     if p.get("type")=="text" and p.get("text"): txt.append(p["text"])
 print(txt[-1].strip() if txt else "")' "$out")
-steps_run=$(python3 -c 'import json,sys
+  steps_run=$(python3 -c 'import json,sys
 n=0
 for l in open(sys.argv[1]):
     try: n+=json.loads(l).get("type")=="step_start"
     except Exception: pass
 print(n)' "$out")
-echo "$P: session over (rc=$rc, $steps_run steps)"
-echo "$report"
-[ -n "$report" ] || fail "la session n'a rendu aucun rapport (rc=$rc) : $(tail -c 200 "$H/session.err" | tr '\n' ' ')"
-[ "$rc" -eq 124 ] && fail "la session a dépassé ${MINUTES} min — rien n'est poussé"
-[ "$rc" -eq 0 ] || fail "la session a échoué (rc=$rc) : $(tail -c 200 "$H/session.err" | tr '\n' ' ')"
+  echo "$P: session over (rc=$rc, $steps_run steps)"
+  echo "$report"
 
-# GATE: only the allowed files moved, in labo only
-changes=$(git -C labo status --porcelain -uall | sed 's/^...//')
-for c in $changes; do
-  ok=0; for p in "${ALLOWED[@]}"; do [ "$c" = "$p" ] && ok=1; done
-  [ "$ok" = 1 ] || fail "fichier hors permis modifié : $c — rien n'est poussé"
-done
-for d in "${REPOS[@]}"; do
-  [ -z "$(git -C "$d" status --porcelain)" ] || fail "la session a modifié $d — rien n'est poussé"
-done
-after=$(grep -c '^## ' "$F" || true)
-# The prompt's last report line: "summary: N handled, C fixes, Q qwen4 errors, L left"
-summary=$(grep -E '^summary' <<<"$report" | tail -1)
-[ -n "$summary" ] || summary="bilan absent du rapport"
-if [ -z "$changes" ]; then
-  echo "$P: no change"; kuma up "aucun changement ; file : $before → $after ; $summary"; exit 0
-fi
+  # GATE: only the allowed files moved, in labo only
+  changes=$(git -C labo status --porcelain -uall | sed 's/^...//')
+  for c in $changes; do
+    ok=0; for p in "${ALLOWED[@]}"; do [ "$c" = "$p" ] && ok=1; done
+    [ "$ok" = 1 ] || fail "fichier hors permis modifié : $c — lot pas poussé"
+  done
+  for d in "${REPOS[@]}"; do
+    [ -z "$(git -C "$d" status --porcelain)" ] || fail "la session a modifié $d — lot pas poussé"
+  done
 
-git -C labo add -- $changes
-git -C labo -c user.name="labo (qwen4, night queue)" -c user.email="labo@labo.invalid" \
-  commit -q -F - <<MSG || fail "commit failed"
-night: queue settled by qwen4 ($before → $after entries)
+  # The prompt's last report line: "summary: N handled, C fixes, Q qwen4 errors, L left"
+  summary=$(grep -E '^summary' <<<"$report" | tail -1)
+  now=$(pending)
+  why=""
+  if [ "$rc" -eq 124 ]; then why="la session a dépassé ${2} min"
+  elif [ "$rc" -ne 0 ]; then why="la session a échoué (rc=$rc) : $(tail -c 200 "$H/session.err" | tr '\n' ' ')"
+  elif [ -z "$summary" ]; then why="la session a fini sans bilan"
+  elif [ "$now" -ge "$was" ]; then why="la session n'a réglé aucune entrée"
+  fi
+  if [ -n "$why" ]; then
+    git -C labo reset -q --hard HEAD || fail "could not reset labo"
+    return 1
+  fi
+
+  # shellcheck disable=SC2086  # a list of paths without spaces (the gate above)
+  git -C labo add -- $changes
+  git -C labo -c user.name="labo (qwen4, night queue)" -c user.email="labo@labo.invalid" \
+    commit -q -F - <<MSG || fail "commit failed"
+night: queue batch settled by qwen4 ($was → $now to do)
 
 $report
 MSG
-git -C labo show --stat HEAD | tail -n +2
-if [ "$PUSH" != 1 ]; then
-  echo "$P: NIGHT_QUEUE_PUSH=$PUSH — commit kept, not pushed"; exit 0
-fi
-git -C labo push -q origin HEAD:master 2>&1 \
-  || { git -C labo pull -q --rebase origin master && git -C labo push -q origin HEAD:master; } \
-  || fail "push to labo master failed — nothing recorded"
-echo "$P: pushed $(git -C labo rev-parse --short HEAD); queue: $before → $after; $summary"
-kuma up "file : $before → $after ; $summary"
+  git -C labo show --stat --format= HEAD
+  if [ "$PUSH" != 1 ]; then
+    echo "$P: NIGHT_QUEUE_PUSH=$PUSH — commit kept, not pushed"; return 0
+  fi
+  git -C labo push -q origin HEAD:master 2>&1 \
+    || { git -C labo -c user.name="labo (qwen4, night queue)" -c user.email="labo@labo.invalid" \
+           pull -q --rebase origin master && git -C labo push -q origin HEAD:master; } \
+    || fail "push to labo master failed — batch not recorded"
+  echo "$P: pushed $(git -C labo rev-parse --short HEAD); to do: $was → $now; $summary"
+}
+
+todo=$(pending)
+floor=$(( todo > MAX ? todo - MAX : 0 ))   # what the cap leaves for tomorrow
+size=$BATCH; failures=0; stopped=""
+while todo=$(pending) && [ "$todo" -gt "$floor" ]; do
+  minutes=$(( (end - $(date +%s)) / 60 ))
+  [ "$minutes" -ge 5 ] || { stopped="plus de temps"; break; }
+  [ "$minutes" -le "$BATCH_MINUTES" ] || minutes=$BATCH_MINUTES
+  n=$(( todo - floor < size ? todo - floor : size ))
+  echo "$P: batch of $n, $todo to do, at most $minutes min"
+  if ! run_batch "$n" "$minutes"; then
+    failures=$(( failures + 1 ))
+    echo "$P: batch dropped: $why"
+    [ "$failures" -lt 3 ] || { stopped="3 lots ratés, le dernier : $why"; break; }
+    size=$(( n > 1 ? n / 2 : 1 ))
+  fi
+done
+
+[ -z "$stopped" ] || fail "file : $before → $(left), $todo pas regardées ($stopped)"
+echo "$P: done; queue: $before → $(left)"
+kuma up "file : $before → $(left) ; lots ratés puis repris : $failures"
