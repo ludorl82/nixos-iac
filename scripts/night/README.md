@@ -136,7 +136,8 @@ D'où le partage :
 - **la nuit n'écrit que les faits simples** (un port, une région, une version, une adresse,
   l'hôte d'une VM) qu'elle prouve par un extrait des dépôts ;
 - **le reste va dans `labo/nuit/incertitudes.md`**, que **qwen4** (avec raisonnement)
-  tranche chaque matin juste après B+D (`night-queue.sh`, 05:15, qui attend son tour).
+  tranche chaque matin juste après B+D (`night-queue.sh`, 05:15, qui attend son tour),
+  par lots de 6 entrées, un contexte neuf et une poussée par lot (depuis le 2026-12-25).
   Depuis le 2026-12-15, toute la nuit finit avant 07:00.
 
 ## Les pièces

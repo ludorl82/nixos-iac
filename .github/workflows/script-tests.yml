@@ -43,6 +43,7 @@ jobs:
           - run-from-master-test.sh
           - bob-essai-test.sh
           - alert-format-test.sh
+          - night-queue-test.sh
     steps:
       - uses: actions/checkout@v4
       - name: git identity for fixtures
