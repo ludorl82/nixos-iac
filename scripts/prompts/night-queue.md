@@ -30,6 +30,11 @@ first** (the order of the file), then stop: another session, with a fresh contex
 rest. Skip, without counting it, any entry that already carries a « - file (…) : » line
 with today's date ({date}): an earlier session of this morning has handled it.
 
+**One entry at a time.** Settle an entry completely, edits included (the document, the
+trap if there is one, its removal from the queue or its note), before you look at the
+next one. Do not verify them all first and edit at the end: the session can run out of
+room before it has written anything.
+
 Your context is limited. Search first (grep), then read only the lines you need
 (offset and limit). Never read a long document whole.
 
