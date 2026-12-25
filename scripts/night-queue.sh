@@ -44,6 +44,13 @@
 # otherwise its edits are dropped and it runs again, half the size. Entries still
 # pending at the end (under the NIGHT_QUEUE_MAX cap) = red.
 #
+# LONG LINES (2026-12-25). OpenCode's read and grep cut every line at 2,000
+# characters, and current-state.md has whole paragraphs on one line. Five of that
+# morning's entries were about one of them (l. 477): qwen4 guessed the hidden end
+# letter by letter with some 150 greps, which is what filled the context. Before each
+# batch the script writes readable/, a copy of the labo documents with the lines
+# folded and numbered (« L477.2: … »), outside every repo: read only for the model.
+#
 # Launched by Cronicle (« qwen4 : la file de la nuit ») through a forced-command key
 # on the console: run-from-master.sh night-queue.sh (labo-opus-file.sh until
 # 2026-12-12).
@@ -173,6 +180,23 @@ pending() {
 }
 left() { grep -c '^## ' "$F" || true; }
 
+write_readable() { # readable/<name>.md: labo's documents, long lines folded
+  python3 - labo readable <<'PY'
+import pathlib, sys, textwrap
+src, dst = map(pathlib.Path, sys.argv[1:3])
+dst.mkdir(exist_ok=True)
+for name in ("current-state.md", "history.md", "backlog.md", "nuit/pieges.md"):
+    f = src / name
+    if not f.is_file(): continue
+    out = []
+    for n, line in enumerate(f.read_text().split("\n"), 1):
+        parts = textwrap.wrap(line, 900, break_long_words=False, break_on_hyphens=False,
+                              replace_whitespace=False, drop_whitespace=False) or [""]
+        out += [f"L{n}: {parts[0]}"] if len(parts) == 1 else [f"L{n}.{i}: {p}" for i, p in enumerate(parts, 1)]
+    (dst / f.name).write_text("\n".join(out) + "\n")
+PY
+}
+
 # run_batch <entries> <minutes>: one session. 0 = done and pushed (or committed,
 # without push); 1 = nothing usable, labo put back as it was, the reason in $why.
 why=""
@@ -180,6 +204,7 @@ run_batch() {
   local out="$H/session.jsonl" rc report steps_run changes c ok p d summary was now
   was=$(pending)
   write_config "$1" || fail "configuration OpenCode impossible"
+  write_readable || fail "copie lisible des documents impossible"
   ( cd "$scratch" && HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" \
       XDG_STATE_HOME="$H/.local/state" OPENCODE_CONFIG="$H/oc.json" OPENCODE_DISABLE_AUTOUPDATE=1 \
       "$NIGHT/memory-guard.sh" 6144 timeout "${2}m" opencode run --format json --agent queue \

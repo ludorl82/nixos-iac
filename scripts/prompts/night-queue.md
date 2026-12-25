@@ -31,7 +31,18 @@ rest. Skip, without counting it, any entry that already carries a « - file (…
 with today's date ({date}): an earlier session of this morning has handled it.
 
 Your context is limited. Search first (grep), then read only the lines you need
-(offset and limit). Never read `labo/current-state.md` or `labo/history.md` whole.
+(offset and limit). Never read a long document whole.
+
+**Your tools cut every line at 2,000 characters**, and `labo/current-state.md` has
+paragraphs on a single line that are much longer. To read or search the documents, use
+`readable/` instead: `readable/current-state.md`, `readable/history.md`,
+`readable/backlog.md` and `readable/pieges.md` are the same texts with long lines folded.
+Each line starts with its number in the original: `L477.2: …` is the second piece of
+line 477 (grep `^L477[.:]` for the whole line). A phrase can straddle two pieces: search
+for a few words, not a sentence. NEVER guess hidden text by trying patterns one after the
+other. These copies are only for reading: make every edit in `labo/`, with a short, exact
+`oldString` that is found once, copied without the `L…: ` prefix. After you edit a
+document its copy is no longer up to date.
 
 For each entry, check in the repos. **The code is the authority, not the
 comments**, nor qwen4's opinion: the night has already been wrong, for example by
