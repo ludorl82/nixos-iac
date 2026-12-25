@@ -535,6 +535,17 @@ notify() { # notify <title> <body>
   curl -fsS -m 10 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" \
     -d "$2" "$NTFY_URL" >/dev/null || true
 }
+# alert_text <summary line>… — the lines laid out for a phone, one item per
+# line (scripts/alert-format.py, read beside this script like the memory
+# guard). ntfy bodies only: the log and the Kuma message keep the one-line
+# form. Prints nothing when the formatter is missing or fails, and the caller
+# falls back to that one-line form: a layout never costs an alert.
+ALERT_FORMAT="${ALERT_FORMAT:-${DIAGRAM_SYNC_HOME:-$(cd "$(dirname "$0")" && pwd)}/alert-format.py}"
+[ -r "$ALERT_FORMAT" ] || ALERT_FORMAT="${RUN_FROM_MASTER_REPO:-$HOME/.cache/nixos-iac}/scripts/alert-format.py"
+alert_text() {
+  [ "$#" -gt 0 ] && [ -r "$ALERT_FORMAT" ] || return 0
+  printf '%s\n' "${@//$'\n'/ }" | python3 -I "$ALERT_FORMAT" 2>/dev/null || true
+}
 kuma() { # kuma <status> <msg> [url]  — the chain's monitor (#57) unless a url is given
   local url="${3:-$KUMA_PUSH_URL}"
   [ -n "$url" ] && \
@@ -596,15 +607,16 @@ line_failed() {
 # itself that broke. ntfy rings as before, but per letter: on a failure, on a
 # drift-gate skip, or when something was written.
 report_per_letter() {
-  local L line ls shared="" orphaned=0 url alert_body title
+  local L line ls shared="" orphaned=0 url alert_body title pretty
+  local -a shared_arr=() mine=()
   local -A lines=() down=() url_status=() url_msg=()
   for line in "${summary[@]}"; do
     ls=$(letters_of "$line")
     # the hardware check and the VM placement alarm on their own monitor
     # (run_hardware), never here
-    case "$line" in hardware:*|placement:*) shared+="$line; "; continue ;; esac
+    case "$line" in hardware:*|placement:*) shared+="$line; "; shared_arr+=("$line"); continue ;; esac
     if [ -z "$ls" ]; then
-      shared+="$line; "
+      shared+="$line; "; shared_arr+=("$line")
       if line_failed "$line"; then orphaned=1; fi
       continue
     fi
@@ -626,12 +638,19 @@ report_per_letter() {
       url_msg[$url]+="$L: $alert_body "
     fi
     title="$L — ${LETTER_NAME[$L]}"
+    # the phone gets the same lines laid out (alert_text); Kuma keeps one line
+    mine=()
+    for line in "${summary[@]}"; do
+      case " $(letters_of "$line") " in *" $L "*) mine+=("$line") ;; esac
+    done
+    pretty=$(alert_text "${mine[@]}" "${shared_arr[@]}")
+    pretty="${pretty:-$alert_body}"
     if [ -n "${down[$L]:-}" ]; then
-      notify "$title : ÉCHEC" "$alert_body"
+      notify "$title : ÉCHEC" "$pretty"
     else
       case "${lines[$L]:-}" in
-        *"skipped (not-green"*) notify "$title : sautée (dérive)" "$alert_body" ;;
-        *reconciled*|*refreshed*|*redrawn*) notify "$title" "$alert_body" ;;
+        *"skipped (not-green"*) notify "$title : sautée (dérive)" "$pretty" ;;
+        *reconciled*|*refreshed*|*redrawn*) notify "$title" "$pretty" ;;
       esac
     fi
   done
@@ -2221,6 +2240,7 @@ if [ "$NIGHT_SHADOW" != 1 ]; then
   exit "$fail"
 fi
 # the shadow run: its single monitor, its single message
+pretty_msg=$(alert_text "${summary[@]}"); pretty_msg="${pretty_msg:-$msg}"
 if [ "$fail" = 0 ]; then
   printf '%s' "$heads" > "$STATE"
   kuma up "$msg"
@@ -2233,12 +2253,12 @@ if [ "$fail" = 0 ]; then
   # drift itself, not for the reviews it cost. A skip on the gate is a night
   # of documents nobody checked, so it is said, and said first.
   case "$msg" in
-    *"skipped (not-green"*) notify "A/C (ombre) : sautées (dérive)" "$msg" ;;
-    *reconciled*|*refreshed*|*redrawn*) notify "A/C (ombre)" "$msg" ;;
+    *"skipped (not-green"*) notify "A/C (ombre) : sautées (dérive)" "$pretty_msg" ;;
+    *reconciled*|*refreshed*|*redrawn*) notify "A/C (ombre)" "$pretty_msg" ;;
   esac
   exit 0
 else
   kuma down "$msg"
-  notify "A/C (ombre) : ÉCHEC" "$msg"
+  notify "A/C (ombre) : ÉCHEC" "$pretty_msg"
   exit 1
 fi
