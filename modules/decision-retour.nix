@@ -15,7 +15,9 @@ let
     set -- $SSH_ORIGINAL_COMMAND
     [ "$1" = ramener ] && [ -n "$2" ] && [ $# -eq 2 ] || { echo "usage: ramener <vm>"; exit 2; }
     case "$2" in *[!A-Za-z0-9_-]*) echo "nom de VM refusé"; exit 2 ;; esac
-    virsh -c qemu:///system domstate "$2" 2>/dev/null | grep -q running || { echo "$2 ne roule pas ici"; exit 4; }
+    # sudo: on stella the user is not in the libvirtd group, and a plain virsh
+    # fails on polkit, which read as « not here » (2026-12-25: two guests stayed).
+    sudo -n virsh -c qemu:///system domstate "$2" 2>/dev/null | grep -q running || { echo "$2 ne roule pas ici"; exit 4; }
     echo "retour de $2 vers luna"
     sudo -n vm-move "$2" luna 2>&1 | tail -n 3
     exit "''${PIPESTATUS[0]}"
