@@ -41,7 +41,9 @@
 # Now each session settles NIGHT_QUEUE_BATCH entries in a fresh context, and each
 # batch is committed and pushed as soon as it is done. A batch only counts if its
 # report ends with the summary line AND the number of pending entries went down;
-# otherwise its edits are dropped and it runs again, half the size. Entries still
+# otherwise its edits are dropped and it runs again, half the size; three failures in
+# a row stop the run. Three entries, not six: the same morning, six that needed real
+# reasoning took 27 min to reach 151k tokens without one edit written. Entries still
 # pending at the end (under the NIGHT_QUEUE_MAX cap) = red.
 #
 # LONG LINES (2026-12-25). OpenCode's read and grep cut every line at 2,000
@@ -60,10 +62,10 @@
 #
 # Settings (environment variables, for trials):
 #   NIGHT_QUEUE_MAX       entries handled per run (40)
-#   NIGHT_QUEUE_BATCH     entries per session (6)
+#   NIGHT_QUEUE_BATCH     entries per session (3)
 #   NIGHT_QUEUE_MINUTES   everything ends this many minutes after the launch, waits
 #                         included (170: under the 3 h limit of the Cronicle event)
-#   NIGHT_QUEUE_BATCH_MINUTES  maximum length of one session (45)
+#   NIGHT_QUEUE_BATCH_MINUTES  maximum length of one session (30)
 #   NIGHT_QUEUE_STEPS     step cap of a session (400)
 #   NIGHT_QUEUE_WAIT      maximum wait for the night's turn, then for bob's lease, in
 #                         minutes (60)
@@ -74,9 +76,9 @@ set -uo pipefail
 export PATH="$HOME/.local/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
 P=night-queue
 MAX="${NIGHT_QUEUE_MAX:-40}"
-BATCH="${NIGHT_QUEUE_BATCH:-6}"
+BATCH="${NIGHT_QUEUE_BATCH:-3}"
 MINUTES="${NIGHT_QUEUE_MINUTES:-170}"
-BATCH_MINUTES="${NIGHT_QUEUE_BATCH_MINUTES:-45}"
+BATCH_MINUTES="${NIGHT_QUEUE_BATCH_MINUTES:-30}"
 end=$(( $(date +%s) + MINUTES * 60 ))
 STEPS="${NIGHT_QUEUE_STEPS:-400}"
 PUSH="${NIGHT_QUEUE_PUSH:-1}"
@@ -272,17 +274,19 @@ MSG
 
 todo=$(pending)
 floor=$(( todo > MAX ? todo - MAX : 0 ))   # what the cap leaves for tomorrow
-size=$BATCH; failures=0; stopped=""
+size=$BATCH; failures=0; row=0; stopped=""
 while todo=$(pending) && [ "$todo" -gt "$floor" ]; do
   minutes=$(( (end - $(date +%s)) / 60 ))
   [ "$minutes" -ge 5 ] || { stopped="plus de temps"; break; }
   [ "$minutes" -le "$BATCH_MINUTES" ] || minutes=$BATCH_MINUTES
   n=$(( todo - floor < size ? todo - floor : size ))
   echo "$P: batch of $n, $todo to do, at most $minutes min"
-  if ! run_batch "$n" "$minutes"; then
-    failures=$(( failures + 1 ))
+  if run_batch "$n" "$minutes"; then
+    row=0
+  else
+    failures=$(( failures + 1 )); row=$(( row + 1 ))
     echo "$P: batch dropped: $why"
-    [ "$failures" -lt 3 ] || { stopped="3 lots ratés, le dernier : $why"; break; }
+    [ "$row" -lt 3 ] || { stopped="3 lots ratés de suite, le dernier : $why"; break; }
     size=$(( n > 1 ? n / 2 : 1 ))
   fi
 done

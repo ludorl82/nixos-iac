@@ -64,7 +64,7 @@ F
 }
 run() { # run <plan> [VAR=value…]
   echo "$1" > "$W/plan"; shift
-  env HOME="$W/home" GH_BASE="$W/gh" LEASE_BOB_CMD="$W/lease" KUMA_PUSH_URL=http://kuma.invalid GUARD_STEP=0.1 "$@" \
+  env HOME="$W/home" GH_BASE="$W/gh" LEASE_BOB_CMD="$W/lease" KUMA_PUSH_URL=http://kuma.invalid GUARD_STEP=0.1 NIGHT_QUEUE_BATCH=6 "$@" \
     bash "$SCRIPTS/night-queue.sh" > "$W/log" 2>&1; rc=$?
   sizes=$(cat "$W/sizes" 2>/dev/null); commits=$(( $(git -C "$W/gh/labo.git" rev-list --count master) - 1 ))
   left=$(git -C "$W/gh/labo.git" show master:nuit/incertitudes.md | grep -c '^## ')
@@ -79,6 +79,10 @@ setup silent 6; run "silent ok"
 chk "a session without a report is dropped, then retried smaller" '[ $rc = 0 ] && [ "$sizes" = "6 3 3 " ] && [ $commits = 2 ] && [ $left = 0 ]'
 setup stuck 9; run "ok noprogress"
 chk "no progress three times: red, the pushed batch stays" '[ $rc = 1 ] && [ $commits = 1 ] && [ $left = 3 ] && grep -q status=down "$W/curl"'
+setup row 12; run "silent ok silent ok silent ok silent ok"
+chk "failures that are not in a row do not stop the run" '[ $rc = 0 ] && [ $left = 0 ] && [ "$(grep -c "batch dropped" "$W/log")" -ge 3 ]'
+setup default 4; run ok NIGHT_QUEUE_BATCH=
+chk "three entries per session by default" '[ $rc = 0 ] && [ "$sizes" = "3 1 " ]'
 setup stray 3; run stray
 chk "a file outside the allowed ones: red, nothing pushed" '[ $rc = 1 ] && [ $commits = 0 ]'
 setup cap 9; run ok NIGHT_QUEUE_MAX=4
