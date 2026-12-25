@@ -123,6 +123,15 @@ notify() { # notify <title> <body>
     || log "ntfy notify failed (non-fatal)"
 }
 
+# alert_text <summary line>… — the lines laid out for a phone, one item per
+# line (alert-format.py, beside this script). ntfy bodies only: the log and
+# the Kuma message keep the one-line form. Prints nothing when the formatter
+# is missing or fails, and the caller falls back to that one-line form.
+alert_text() {
+  [ "$#" -gt 0 ] && [ -r "$SCRIPT_DIR/alert-format.py" ] || return 0
+  printf '%s\n' "${@//$'\n'/ }" | python3 -I "$SCRIPT_DIR/alert-format.py" 2>/dev/null || true
+}
+
 kuma() { # kuma <up|down> <msg> [url]  — E's monitor (#67) unless a url is given
   local url="${3:-$KUMA_PUSH_URL}"
   [ -n "$url" ] || { log "no kuma push url — skipping heartbeat"; return 0; }
@@ -867,7 +876,7 @@ log "$msg"
 
 # Per letter: its lines, its verdict. fail=1 with no letter's line failing is
 # the job itself breaking: both letters go down.
-declare -A lines=() down=() url_status=() url_msg=()
+declare -A lines=() down=() url_status=() url_msg=() pretty=()
 for line in "${summary[@]}"; do
   for L in $(letters_of "$line"); do
     lines[$L]+="$line; "
@@ -876,12 +885,19 @@ for line in "${summary[@]}"; do
 done
 if [ "$fail" = 1 ] && [ "${#down[@]}" = 0 ]; then down[E]=1; down[F]=1; fi
 for L in E F; do
+  # the phone gets the letter's lines laid out; Kuma keeps one line
+  mine=()
+  for line in "${summary[@]}"; do
+    case " $(letters_of "$line") " in *" $L "*) mine+=("$line") ;; esac
+  done
+  pretty[$L]=$(alert_text "${mine[@]}")
+  pretty[$L]="${pretty[$L]:-${lines[$L]:-$msg}}"
   url=$(kuma_url_for "$L")
   if [ -n "${down[$L]:-}" ]; then url_status[$url]=down
   elif [ -z "${url_status[$url]:-}" ]; then url_status[$url]=up; fi
   url_msg[$url]+="$L: ${lines[$L]:-rien ce matin; } "
   if [ -n "${down[$L]:-}" ]; then
-    notify "$L — ${LETTER_NAME[$L]} : ÉCHEC" "${lines[$L]:-$msg}"
+    notify "$L — ${LETTER_NAME[$L]} : ÉCHEC" "${pretty[$L]}"
   fi
 done
 for url in "${!url_status[@]}"; do kuma "${url_status[$url]}" "${url_msg[$url]}" "$url"; done
@@ -910,9 +926,9 @@ fi
 # the same questions is not.
 # Each letter speaks for its own news.
 if [ "$dispatch_published" = 1 ]; then
-  notify "E — ${LETTER_NAME[E]}" "${lines[E]:-$msg}"
+  notify "E — ${LETTER_NAME[E]}" "${pretty[E]}"
 fi
 if [ "${new_openers:-0}" -gt 0 ]; then
-  notify "F — ${LETTER_NAME[F]}" "${lines[F]:-$msg}"
+  notify "F — ${LETTER_NAME[F]}" "${pretty[F]}"
 fi
 exit 0

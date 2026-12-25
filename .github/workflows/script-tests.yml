@@ -42,6 +42,7 @@ jobs:
           - qwen4-warm-render-test.sh
           - run-from-master-test.sh
           - bob-essai-test.sh
+          - alert-format-test.sh
     steps:
       - uses: actions/checkout@v4
       - name: git identity for fixtures
