@@ -1,13 +1,13 @@
 # NUT network client (upsmon secondary) for hosts that draw from the
-# rolling-rack UPS but don't hold its USB cable: encodeur and vega.
-# bob is the master (modules/ups-master.nix); at low battery bob's upsd
-# broadcasts FSD, the secondaries here shut down cleanly first, then bob
+# rolling-rack UPS but don't hold its USB cable: luna and vega.
+# stella is the master (modules/ups-rolling-rack.nix); at low battery its upsd
+# broadcasts FSD, the secondaries here shut down cleanly first, then stella
 # follows. The BMC power-restore policy on all these boards is always-on
 # (set 2026-08-04), so everything returns by itself with the mains.
 #
 # Credentials: /var/lib/nut/monclient-password is seeded OUT-OF-BAND and
 # must be byte-identical to the master's copy — generate once, `sudo tee`
-# on bob + every client. upsmon refuses to start without it, which is the
+# on stella + every client. upsmon refuses to start without it, which is the
 # desired failure mode: silent no-protection is worse than a red unit.
 #
 # vega note: its libvirt VMs (k3s workers) are covered by the host's
@@ -42,7 +42,7 @@ in
 
     upsmon = {
       monitor.qnapups = {
-        system = "qnapups@172.16.10.129"; # bob, the rolling-rack master
+        system = "qnapups@172.16.10.98"; # stella, the rolling-rack master
         user = "monclient";
         passwordFile = clientPasswordFile;
         powerValue = 1;

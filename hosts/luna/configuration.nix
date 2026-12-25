@@ -149,10 +149,10 @@ in
     # Frigate is pinned here since 2026-12-25 (k3s-iac frigate/): its ports.
     ../../modules/frigate-host.nix
     # Replaces the old PowerShell NUT client at C:\Scripts\nut-monitor.ps1.
-    # stella is on the rolling rack's CyberPower LX1500GU, whose USB cable
-    # goes into bob — so stella is an upsmon SECONDARY of bob, exactly like
-    # encodeur and vega. POST-INSTALL STEP: seed
-    # /var/lib/nut/monclient-password byte-identically to bob's copy, or
+    # luna is on the rolling rack's CyberPower LX1500GU, whose USB cable
+    # goes into stella — so luna is an upsmon SECONDARY of stella, exactly
+    # like vega. POST-INSTALL STEP: seed
+    # /var/lib/nut/monclient-password byte-identically to stella's copy, or
     # upsmon refuses to start (which is the failure mode we want).
     ../../modules/ups-client.nix
     ../../modules/vm-host.nix

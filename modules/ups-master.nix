@@ -1,6 +1,6 @@
 # NUT master for a directly-attached CyberPower UPS (USB HID). Imported by
-# worker1 (top wall-rack OR700), worker2 (second OR700) and bob (rolling-rack
-# LX1500GU). Each host is the NUT *master* for the UPS on its own USB port —
+# worker1 (top wall-rack OR700), worker2 (second OR700) and, through
+# ups-rolling-rack.nix, stella (rolling-rack LX1500GU). Each host is the NUT *master* for the UPS on its own USB port —
 # note worker2 draws power from worker1's UPS but monitors the other one;
 # NUT doesn't care, and during a house outage worker2 (battery-backed
 # outlet) still narrates. Trust ups.model over lsusb: the shared CyberPower

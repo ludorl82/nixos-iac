@@ -1,8 +1,8 @@
 # Rolling-rack wake orchestrator — worker2 only. worker2 + the pfSense
 # SG-1100 live on the bottom OR700 (~15 W combined, hours of runtime): the
-# "survivor" pair that outlasts any realistic outage. bob's UPS
-# deliberately does NOT killpower (its LX1500GU never auto-restores
-# output; see hosts/bob), so after a rolling-rack drain the servers with a BMC
+# "survivor" pair that outlasts any realistic outage. The rolling
+# rack's UPS deliberately does NOT killpower (its LX1500GU never auto-restores
+# output; see modules/ups-rolling-rack.nix), so after a rolling-rack drain the servers with a BMC
 # sit in soft-off with their BMCs still powered — and this latch brings
 # them back when the mains return.
 #
