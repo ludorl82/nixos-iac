@@ -28,7 +28,7 @@
 
   ## RTX 3050 8 GB (GA106, 10de:2507) from bob since 2026-12-26, driven by the
   ## host for k3s, never passed through. It replaced the RTX 3060 Laptop, now in
-  ## bob, in the same slot (65:00.0). That card froze POST (code 94) under BIOS
+  ## luna, in the same slot (65:00.0). That card froze POST (code 94) under BIOS
   ## 2.0a; fine since BIOS 3.2 with slot OPROM disabled and Above 4G on.
   labo.gpus = [
     { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; }

@@ -322,12 +322,13 @@ in
   # borrow the CPU cooler's, whose pump then stops and the CPU idles at 80 C.
   #
   # Since 2026-12-26 the 3060 that ran hot at 65:00.0 stands on that adapter
-  # (b3:00.0, x4; 8-pin cable straight from the PSU), stella's RTX 3060 Laptop
-  # (6 GB) took 65:00.0, and the 3050 went to stella. The fan and 130 W cap the
-  # hot card needed (gpu-fan-cap) left with the move: it runs at 170 W again.
+  # (b3:00.0, x4; 8-pin cable straight from the PSU), luna's RTX 3050 6 GB (GA107,
+  # 70 W, no cable) took 65:00.0, and the 8 GB one went to stella. The fan and
+  # 130 W cap the hot card needed (gpu-fan-cap) left with the move: it runs at
+  # 170 W again. stella's RTX 3060 Laptop did not fit in 65:00.0; luna has it.
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
-    { slot = "65:00.0"; id = "10de:2520"; audioId = "10de:228e"; model = "RTX 3060 Laptop"; die = "GA106M"; vram = "6 Go"; }
+    { slot = "65:00.0"; id = "10de:2584"; audioId = "10de:2291"; model = "RTX 3050"; die = "GA107"; vram = "6 Go"; }
     { slot = "b3:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
@@ -409,14 +410,14 @@ in
   #
   # The flags, and why:
   #   -ts 12.5,3,12,13.5
-  #                  17:00 / the 3060 Laptop at 65:00 / b3:00 / b5:00 (PCI
+  #                  17:00 / the 3050 6 GB at 65:00 / b3:00 / b5:00 (PCI
   #                  order), since 2026-12-26: about one unit per layer, three
-  #                  layers on the 6 GB card. Until then, with the 3050:
+  #                  layers on the 6 GB card.
   #   --no-mmproj-offload
   #                  the vision projector runs on the CPU: with 42 GB of cards
   #                  instead of 44 it no longer fits beside two 192k slots.
   #                  Images are read more slowly, text does not change.
-  #   -ts 0.85,1,0.6,1.15 (before 2026-12-26)
+  #   -ts 0.85,1,0.6,1.15 (before 2026-12-26, with the 3050 8 GB)
   #                  17:00 / 65:00 / the 3050 at b3:00 / b5:00 (PCI order);
   #                  peak 10.7 / 11.4 / 7.5 / 11.3 GB at 377k. At 1,1,0.6,1
   #                  card 0 sat at 11.7 of 12 GB (it also holds the vision
