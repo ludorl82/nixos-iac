@@ -320,10 +320,15 @@ in
   # to b5:00.0. llama-server uses all four since 2026-12-18 (THE CHAT MODEL,
   # below). The adapter has its own SATA power; it must not
   # borrow the CPU cooler's, whose pump then stops and the CPU idles at 80 C.
+  #
+  # Since 2026-12-26 the 3060 that ran hot at 65:00.0 stands on that adapter
+  # (b3:00.0, x4; 8-pin cable straight from the PSU), stella's RTX 3060 Laptop
+  # (6 GB) took 65:00.0, and the 3050 went to stella. The fan and 130 W cap the
+  # hot card needed (gpu-fan-cap) left with the move: it runs at 170 W again.
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
-    { slot = "65:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
-    { slot = "b3:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; }
+    { slot = "65:00.0"; id = "10de:2520"; audioId = "10de:228e"; model = "RTX 3060 Laptop"; die = "GA106M"; vram = "6 Go"; }
+    { slot = "b3:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
 
@@ -337,32 +342,6 @@ in
     open = false;
     modesetting.enable = true;
     nvidiaSettings = false;
-  };
-  # Card 1 (65:00.0) runs hot, and from about 93 % its fans hit the card below
-  # (Ludo, 2026-12-24): the bench took it to 94 C and 99 %. This holds them at
-  # 90 %, the card at 130 W, and speeds the case fans up while it is hot; the
-  # rules are in the script. Measured the same day, a bench-like load on the
-  # three 3060s, prompts read per second (writing does not change, 36.9/s):
-  #   170 W, card still cool, case fans full   2759   cannot last: 91 C in 5 min
-  #                                                   even with its fans at 100 %
-  #   130 W, case fans full (5300 RPM)         2620   15 min: 85 C, never slowed
-  #   130 W, case fans at 60 % (3000 RPM)      2540   15 min: 88 C from the 7th,
-  #                                                   then in and out of 100 W
-  #   130 W, case fans standard                2350   88 C, falls to 100 W
-  # Two minutes of load are not enough to tell: 60 % looked fine that way.
-  # Limiting the two other cards as well gained nothing.
-  # To remove once the card has more room.
-  systemd.services.gpu-fan-cap = {
-    description = "Keep the fans of the hot RTX 3060 (65:00.0) at 90 % or less";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "llama-qwen4.service" ];
-    environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
-    serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py}";
-      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py} release";
-      Restart = "always";
-      RestartSec = 5;
-    };
   };
   hardware.nvidia-container-toolkit.enable = true;
   # k3s only auto-registers the `nvidia` containerd runtime if it finds
@@ -429,7 +408,15 @@ in
   # 282 tok/s (30 min for 500k) and decodes at 37 — not worth it.
   #
   # The flags, and why:
-  #   -ts 0.85,1,0.6,1.15
+  #   -ts 12.5,3,12,13.5
+  #                  17:00 / the 3060 Laptop at 65:00 / b3:00 / b5:00 (PCI
+  #                  order), since 2026-12-26: about one unit per layer, three
+  #                  layers on the 6 GB card. Until then, with the 3050:
+  #   --no-mmproj-offload
+  #                  the vision projector runs on the CPU: with 42 GB of cards
+  #                  instead of 44 it no longer fits beside two 192k slots.
+  #                  Images are read more slowly, text does not change.
+  #   -ts 0.85,1,0.6,1.15 (before 2026-12-26)
   #                  17:00 / 65:00 / the 3050 at b3:00 / b5:00 (PCI order);
   #                  peak 10.7 / 11.4 / 7.5 / 11.3 GB at 377k. At 1,1,0.6,1
   #                  card 0 sat at 11.7 of 12 GB (it also holds the vision
@@ -562,7 +549,8 @@ in
         ghcr.io/ggml-org/llama.cpp:server-cuda12-b13119@sha256:69767ed034dd325226b3981e1ee5a4a54b74cc7de838b1142afc72eda444c061 \
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
-        -ngl 999 -ts 0.85,1,0.6,1.15 -fa on --jinja \
+        --no-mmproj-offload \
+        -ngl 999 -ts 12.5,3,12,13.5 -fa on --jinja \
         -c 393216 -np 2 --cache-ram 16384 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
