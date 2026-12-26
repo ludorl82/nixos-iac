@@ -1,7 +1,8 @@
-"""Keeps bob's hot RTX 3060 (65:00.0) quiet and fast enough for the bench.
+"""Keeps the card in bob's hot slot (65:00.0, an RTX 3050 6 GB) from throttling.
 Run by gpu-fan-cap.service.
 
-Its fans hit the card below from about 93 % (Ludo, 2026-12-24). The driver has
+The fans of the 3060 that was here until 2026-12-26 hit the card below from
+about 93 % (Ludo, 2026-12-24); the 3050 is held to the same limit. The driver has
 no maximum fan speed: it only offers its own curve or a fixed speed. So the
 card keeps its curve until the fans reach CAP, they are held at CAP while it is
 hot, and it gets its curve back once it has cooled to BACK. Held fans no longer
@@ -26,7 +27,7 @@ CAP, BACK = 90, 74              # percent, Celsius
 HOT, COOL = 88, 82              # Celsius
 WARM, CALM = 75, 65             # Celsius
 CASE = 100                      # percent, all case fans together; 60 is not enough
-WATTS, LOW = 130_000, 100_000   # milliwatts; 170 W by default, 100 W at least
+WATTS, LOW = 40_000, 30_000     # milliwatts; 70 W by default, 20 W at least
 
 nvml = ctypes.CDLL("/run/opengl-driver/lib/libnvidia-ml.so.1")
 nvml.nvmlErrorString.restype = ctypes.c_char_p
@@ -116,7 +117,7 @@ def release():
     power(LOW)
     automatic()
     case_standard()
-    print("released: fans automatic, 100 W, case standard", flush=True)
+    print("released: fans automatic, 30 W, case standard", flush=True)
 
 
 def main():
@@ -128,7 +129,7 @@ def main():
     automatic()
     power(WATTS)
     case_standard()
-    print("watching: fans under 90 %, 130 W", flush=True)
+    print("watching: fans under 90 %, 40 W", flush=True)
     while True:
         celsius, percent = temperature(), fan_speed()
         # Not under BACK: fans just given back take seconds to slow down, and
@@ -144,11 +145,11 @@ def main():
         if not low and celsius >= HOT:
             power(LOW)
             low = True
-            print(f"100 W ({celsius} C)", flush=True)
+            print(f"30 W ({celsius} C)", flush=True)
         elif low and celsius <= COOL:
             power(WATTS)
             low = False
-            print(f"130 W ({celsius} C)", flush=True)
+            print(f"40 W ({celsius} C)", flush=True)
         if not fast and celsius >= WARM and case_fast():
             fast = True
             print(f"case fans at {CASE} % ({celsius} C)", flush=True)

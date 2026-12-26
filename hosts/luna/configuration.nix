@@ -21,8 +21,8 @@
 ##
 ## TWO CARDS for the guests: a GTX 1650 (TU116, 17:00.0) for arcade1 and a
 ## GTX 1660 (TU116, 65:00.0) for arcade2, vfio-bound with all four functions of
-## each (GPU, audio, USB, UCSI). Since 2026-12-24 a third card, vega's RTX 3050
-## 6GB (b4:00.0), is the host's own, on the NVIDIA driver and labelled
+## each (GPU, audio, USB, UCSI). Since 2026-12-24 a third card at b4:00.0 (vega's
+## RTX 3050 6GB, then stella's RTX 3060 Laptop since 2026-12-26) is the host's own, on the NVIDIA driver and labelled
 ## gpu=nvidia, for Frigate and bge-m3 only since 2026-12-25 (k3s-iac). The 8GB RTX 3050 that was there before went to bob. win11 runs
 ## without a card, always on, on bob or here.
 ## The host's screen is the onboard ASPEED VGA (03:00.0), the same output the
@@ -308,8 +308,9 @@ in
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2188"; audioId = "10de:1aeb"; model = "GTX 1650"; die = "TU116"; vram = "4 Go"; passthrough = true; }
     { slot = "65:00.0"; id = "10de:2184"; audioId = "10de:1aeb"; model = "GTX 1660"; die = "TU116"; vram = "6 Go"; passthrough = true; }
-    # The host's own card, not passed through: vega's 6 GB RTX 3050.
-    { slot = "b4:00.0"; id = "10de:2584"; audioId = "10de:2291"; model = "RTX 3050"; die = "GA107"; vram = "6 Go"; }
+    # The host's own card, not passed through: the RTX 3060 Laptop that left
+    # stella on 2026-12-26. The 6 GB RTX 3050 that was here went to bob.
+    { slot = "b4:00.0"; id = "10de:2520"; audioId = "10de:228e"; model = "RTX 3060 Laptop"; die = "GA106M"; vram = "6 Go"; }
   ];
 
   ## The NVIDIA driver for that card, to try the decision models on it (labo
