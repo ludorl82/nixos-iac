@@ -50,13 +50,16 @@ let
       fastDisk = true;
       # Its RAM is for qwen4 (Ludo, 2026-12-23): the prompt cache, and the
       # 22 GB n-gram table, read from disk when the page cache has no room.
-      # The other three hold every movable VM, and still do with one of them
-      # down.
+      # stella and vega hold every movable VM, and either one still does with
+      # the other down (30 GiB without win11).
       takesVms = false;
     };
     # stella until 2026-10-16 (same machine, same keys; the moveKey comment
     # still says vm-move@stella, it is only a label).
     luna = {
+      # Its RAM is for the arcades, win11 (pinned here, off unless Ludo starts
+      # it from Home Assistant), Frigate and bge-m3 (Ludo, 2026-12-26).
+      takesVms = false;
       address = "172.16.10.140";
       uplink = "eno2";
       hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRPQ/e93ZBA3H6qSw31MbrnkvcRD9XM5DH2v0sgwEBM";

@@ -221,22 +221,22 @@ let
         *) echo "denied: bad action"; exit 1 ;;
       esac
     else
-      # The movable guests (vm-move, modules/vm-host.nix): coquille, win11,
-      # worker3, worker4 and worker5, between the four vmHosts bob, luna,
-      # stella and vega since 2026-10-19 (bob and luna only, from 2026-10-08).
+      # The movable guests (vm-move, modules/vm-host.nix): coquille, worker3,
+      # worker4 and worker5, between stella and vega since 2026-12-26 (the four
+      # vmHosts before). win11 stays on luna: on, off, status and where only.
       # Their host is looked up on every call, and two verbs exist for them —
       #   where        : bob | luna | stella | vega | "bob -> vega" while a
       #                  move runs | none
       #   move <host>  : start a live move to <host>, return at once. Without
       #                  a host, the VM goes to the other end of its host's
-      #                  5 Gb/s direct cable (modules/direct-link.nix): bob to
-      #                  luna, stella and vega swap. From luna, whose cable goes
-      #                  to bob, to stella.
+      #                  5 Gb/s direct cable (modules/direct-link.nix):
+      #                  stella and vega swap. From bob or luna, to stella.
       # The target of a running move is read from /run/vm-move/<vm> on the
       # source, written by vm-move: with four hosts it cannot be guessed.
       VMHOSTS="bob luna stella vega"
-      # Where a VM may go: not bob since 2026-12-23 (takesVms, modules/vm-host.nix).
-      VMTARGETS="luna stella vega"
+      # Where a VM may go: not bob since 2026-12-23, nor luna since 2026-12-26
+      # (takesVms, modules/vm-host.nix).
+      VMTARGETS="stella vega"
       on_host() {  # $1 host  $2 command — exit status of the remote command
         ssh -o BatchMode=yes -o ConnectTimeout=8 "$1" "$2" </dev/null >/dev/null 2>&1
       }
@@ -267,10 +267,10 @@ let
             [ -n "$t" ] && { echo "$h -> $t"; exit 0; }
           done
           echo "''${host:-none}" ;;
-        coquille:move|win11:move|worker3:move|worker4:move|worker5:move)
+        coquille:move|worker3:move|worker4:move|worker5:move)
           [ -n "$host" ] || { echo "refused: $node runs nowhere"; exit 1; }
           if [ -z "$dest" ]; then
-            case "$host" in bob) dest=luna ;; luna) dest=stella ;;
+            case "$host" in bob|luna) dest=stella ;;
               stella) dest=vega ;; vega) dest=stella ;;
               *) echo "refused: say where to (one of: $VMTARGETS)"; exit 1 ;; esac
           fi

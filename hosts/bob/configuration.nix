@@ -253,9 +253,8 @@ in
   # the job bob's own vm-suspend-coquille did until 2026-10-08.
   labo.vmHost = {
     enable = true;
-    alwaysOn = [ "coquille" "win11" "robin" ];
+    alwaysOn = [ "coquille" "robin" ];
     evacuate = [ "worker3" "worker4" "worker5" ];
-    vncProxies.win11 = 5903;
   };
 
   # No forced console mode: the ast driver uses an EDID (even a forced one)

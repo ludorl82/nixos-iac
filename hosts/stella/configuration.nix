@@ -200,7 +200,7 @@
   # vmHost (2026-10-19): guests can be moved here live from bob, luna or vega.
   # Clean ACPI shutdown on host power-off and cold start on boot, as on bob and
   # vega: a k3s guest must rejoin cold, not resume with a stale clock.
-  labo.vmHost = { enable = true; alwaysOn = [ "coquille" "win11" "robin" ]; evacuate = [ "worker3" "worker4" "worker5" ]; vncProxies.win11 = 5903; };
+  labo.vmHost = { enable = true; alwaysOn = [ "coquille" "robin" ]; evacuate = [ "worker3" "worker4" "worker5" ]; };
   ## VM images on a WD SN730 NVMe since 2026-10-23, as on vega: the root
   ## Kingston A400 sustained ~71 MiB/s of writes here, which bounded every
   ## live migration into stella (labo history.md, 2026-10-21).
