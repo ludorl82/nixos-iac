@@ -323,9 +323,9 @@ in
   #
   # Since 2026-12-26 the 3060 that ran hot at 65:00.0 stands on that adapter
   # (b3:00.0, x4; 8-pin cable straight from the PSU), luna's RTX 3050 6 GB (GA107,
-  # 70 W, no cable) took 65:00.0, and the 8 GB one went to stella. The fan and
-  # 130 W cap the hot card needed (gpu-fan-cap) left with the move: it runs at
-  # 170 W again. stella's RTX 3060 Laptop did not fit in 65:00.0; luna has it.
+  # 70 W, no cable) took 65:00.0, and the 8 GB one went to stella. The 3060
+  # is back at 170 W: 56 C under load out there. gpu-fan-cap stays with the
+  # slot, for the 3050. stella's RTX 3060 Laptop did not fit in 65:00.0; luna has it.
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "65:00.0"; id = "10de:2584"; audioId = "10de:2291"; model = "RTX 3050"; die = "GA107"; vram = "6 Go"; }
@@ -343,6 +343,24 @@ in
     open = false;
     modesetting.enable = true;
     nvidiaSettings = false;
+  };
+  # The card in 65:00.0 runs hot, whichever it is: the 3060 did until
+  # 2026-12-26, and the RTX 3050 6 GB that replaced it went to 91 C with its
+  # fan and the case fans at 100 %, slowed by the driver. Held at 40 W it stays
+  # at 79 C over a 29k-token prompt, and qwen4 loses 4 % in reading (1,417
+  # tok/s against 1,471), nothing in writing. The script also holds its fan at
+  # 90 % and speeds the case fans up while it is hot.
+  systemd.services.gpu-fan-cap = {
+    description = "Keep the RTX 3050 in the hot slot (65:00.0) at 40 W, its fan at 90 % or less";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "llama-qwen4.service" ];
+    environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py}";
+      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py} release";
+      Restart = "always";
+      RestartSec = 5;
+    };
   };
   hardware.nvidia-container-toolkit.enable = true;
   # k3s only auto-registers the `nvidia` containerd runtime if it finds
