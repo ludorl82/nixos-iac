@@ -22,6 +22,7 @@ sed -n '/^# >>> vm-placement/,/^# <<< vm-placement/p;/^# >>> arcade-wait/,/^# <<
 grep -q '^restore_placement()' "$ROOT/block.sh" || { echo "vm-placement block not found" >&2; exit 1; }
 
 G=1048576
+PINNED_VMS=(win11)
 LOGFILE="$ROOT/log"; SSH_OPTS=(); VM_HOSTS=(luna stella vega bob); ARCADE_HOST=luna; VM_MOVE_POLL=0
 declare -A RESULT
 log()  { echo "$*" >> "$ROOT/log"; }
@@ -46,6 +47,7 @@ ssh() {
       [ -e "$ROOT/refuse-$t" ] && return 1
       mv "$ROOT/fleet/$h/$g" "$ROOT/fleet/$t/$g" ;;
     "systemctl list-units"*) : ;;
+    "sudo virsh dumpxml "*) return 1 ;;   # no passed-through device
     "sudo virsh domstate "*) g=${cmd##* }; [ -e "$ROOT/fleet/$h/$g" ] && echo running || echo "shut off" ;;
     *dominfo*)  # the memory question
       echo "need $(( 8 * G ))"
@@ -77,6 +79,16 @@ is "worker4 was never moved" "$(ls "$ROOT/fleet/luna")" "worker4"
 is "robin back on vega" "$(ls "$ROOT/fleet/vega")" "robin"
 is "the arcade host is freed first" "$(head -2 "$ROOT/moves" | awk '{print $2}' | cut -d'>' -f1 | sort -u)" "luna"
 is "three moves, no more" "$(wc -l < "$ROOT/moves" | tr -d ' ')" 3
+
+say "a pinned guest is not moved off its host, and is no failure"
+reset; place luna win11 12
+( vm_targets() { echo vega; }; evacuate_guests luna ); rc=$?
+is "exit 0" "$rc" 0
+is "no move" "$(cat "$ROOT/moves")" ""
+has "it is said" "win11: stays on luna by choice"
+reset; place luna worker4 4
+( vm_targets() { echo vega; }; evacuate_guests luna )
+is "the others still move" "$(cat "$ROOT/moves")" "worker4 luna>vega"
 
 say "nothing moved: nothing to do"
 reset; place bob coquille 16; record_placement; restore_placement

@@ -183,8 +183,8 @@
   virtualisation.libvirtd.onBoot = "start";
   environment.systemPackages = with pkgs; [ virt-manager ];
   # vmHost since 2026-10-19 (modules/vm-host.nix): worker4 can leave, and
-  # coquille, win11, worker3 and worker5 can come. alwaysOn follows bob and luna.
-  labo.vmHost = { enable = true; alwaysOn = [ "coquille" "win11" "robin" ]; evacuate = [ "worker3" "worker4" "worker5" ]; vncProxies.win11 = 5903; };
+  # coquille, robin and the workers can come. alwaysOn follows bob and luna.
+  labo.vmHost = { enable = true; alwaysOn = [ "coquille" "robin" ]; evacuate = [ "worker3" "worker4" "worker5" ]; };
   ## VM images on the WD SN730 NVMe since 2026-10-23 (#236). The root
   ## Kingston A400 sustained ~35 MiB/s of writes here, and a live migration
   ## into vega was bound by that, not by the 5 G cable to stella (labo

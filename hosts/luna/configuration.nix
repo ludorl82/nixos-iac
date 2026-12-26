@@ -24,7 +24,7 @@
 ## each (GPU, audio, USB, UCSI). Since 2026-12-24 a third card at b4:00.0 (vega's
 ## RTX 3050 6GB, then stella's RTX 3060 Laptop since 2026-12-26) is the host's own, on the NVIDIA driver and labelled
 ## gpu=nvidia, for Frigate and bge-m3 only since 2026-12-25 (k3s-iac). The 8GB RTX 3050 that was there before went to bob. win11 runs
-## without a card, always on, on bob or here.
+## without a card, only here, off unless started from Home Assistant.
 ## The host's screen is the onboard ASPEED VGA (03:00.0), the same output the
 ## BMC's iKVM captures. (From 2026-10-04 to 10-08 the host had no NVIDIA card:
 ## the 8GB was arcade1's, and the 6GB had left for vega.)
@@ -39,7 +39,7 @@ let
   # from $SSH_ORIGINAL_COMMAND and permits nothing but start/stop/status of the
   # two arcade VMs. ludorl82 is in the libvirtd group, so `virsh` needs no sudo.
   # win11 left this list on 2026-10-08: it no longer borrows arcade1's card,
-  # it is always on and may live on bob (modules/vm-host.nix).
+  # and is started through the bastion's power-ctl.
   # stop uses --mode agent because the guest's GNOME ignores the ACPI power
   # button; the qemu-guest-agent runs a clean poweroff instead.
   arcadeCtl = pkgs.writeShellScript "arcade-ctl" ''
@@ -91,7 +91,8 @@ let
   #             bench brings those back when it is done, through
   #             modules/decision-retour.nix on stella and vega.
   #   etat      the guests still running here and the free RAM.
-  # Exit 3 when an arcade would not stop: the bench then leaves luna alone.
+  # Exit 3 when win11 runs (Ludo started it: it is not shut down for a bench)
+  # or when an arcade would not stop: the bench then leaves luna alone.
   # A guest that could not move is said, not fatal: the bench runs beside it.
   # The stop is arcadeCtl's: through the guest agent, never a destroy.
   decisionCtl = pkgs.writeShellScript "decision-ctl" ''
@@ -104,6 +105,11 @@ let
     }
     case "$1" in
       preparer)
+        if $V list --name | grep -qx win11; then
+          echo "win11 roule : luna est laissée tranquille"
+          etat
+          exit 3
+        fi
         for vm in arcade1 arcade2; do
           $V domstate "$vm" 2>/dev/null | grep -q running || continue
           echo "arrêt de $vm"
@@ -530,17 +536,24 @@ in
   # --with-key=host during the install; if it is ever regenerated, do the same
   # until the TPM is cleared/re-enabled on a physical BIOS visit.
   virtualisation.libvirtd.enable = true;
+  # A host shutdown shuts the guests down (nixpkgs' default saves them to disk)
+  # and a boot does not start them again: win11 and the arcades run only when
+  # somebody starts them.
+  virtualisation.libvirtd.onShutdown = "shutdown";
+  virtualisation.libvirtd.onBoot = "ignore";
   # TPM 2.0 for win11: Windows 11 setup refuses to install without one. An
   # emulated TPM (state under /var/lib/libvirt/swtpm), unrelated to the
   # board's own TPM2 and its Esys_CreatePrimary trouble noted above.
   virtualisation.libvirtd.qemu.swtpm.enable = true;
 
-  # coquille and win11 can live here or on bob and move between them while
-  # running: `sudo vm-move <vm> <host>` (modules/vm-host.nix). win11's QEMU
-  # console keeps its :5903 on whichever host runs it.
+  # win11 lives here only, since 2026-12-26 (Ludo): no autostart, not always
+  # on, started from Home Assistant. A host shutdown shuts it down
+  # (libvirt-guests). Its QEMU console is on :5903. No movable guest comes here
+  # any more (takesVms, modules/vm-host.nix); the lists below only see off one
+  # that would still be here.
   labo.vmHost = {
     enable = true;
-    alwaysOn = [ "coquille" "win11" "robin" ];
+    alwaysOn = [ "coquille" "robin" ];
     evacuate = [ "worker3" "worker4" "worker5" ];
     vncProxies.win11 = 5903;
   };

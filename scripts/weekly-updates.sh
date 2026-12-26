@@ -64,6 +64,9 @@ ALL_HOSTS=(luna worker1 worker3 worker4 stella vega bob aws)
 # and shuts them down again. See the dedicated block after the rolling loop.
 ONDEMAND_VMS=(arcade1 arcade2)
 ARCADE_HOST="${ARCADE_HOST:-luna}"
+# Guests that could move but belong to one host: win11 on luna, which takes no
+# movable VM (Ludo, 2026-12-26). Moved off, it could not come back.
+PINNED_VMS=(win11)
 
 NODE_READY_TIMEOUT="${NODE_READY_TIMEOUT:-300}"   # wait for a node to return Ready
 PODS_SETTLE_TIMEOUT="${PODS_SETTLE_TIMEOUT:-300}" # wait for no NEW unhealthy pods
@@ -319,6 +322,10 @@ evacuate_guests() { # evacuate_guests <host>
   printf '%s\n' "${VM_HOSTS[@]}" | grep -qxF "$h" || return 0
   guests=$(running_guests "$h")
   for g in $guests; do
+    if [[ " ${PINNED_VMS[*]} " == *" $g "* ]]; then
+      log "    guest $g: stays on $h by choice — goes down with it"
+      continue
+    fi
     if ssh -n "${SSH_OPTS[@]}" "$h" "sudo virsh dumpxml $g | grep -q '<hostdev'" 2>/dev/null; then
       log "    guest $g: has a passed-through device, cannot move — goes down with $h"
       continue
