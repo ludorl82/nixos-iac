@@ -409,10 +409,14 @@ in
   # 282 tok/s (30 min for 500k) and decodes at 37 — not worth it.
   #
   # The flags, and why:
-  #   -ts 12.5,3,12,13.5
+  #   -ts 11,5,12,13
   #                  17:00 / the 3050 6 GB at 65:00 / b3:00 / b5:00 (PCI
-  #                  order), since 2026-12-26: about one unit per layer, three
-  #                  layers on the 6 GB card.
+  #                  order), since 2026-12-26: one unit per layer, the output
+  #                  counts as one. Tried on the cards the same day: 611 /
+  #                  404 / 691 / 853 MiB free after a 29k-token prompt, read
+  #                  at 1,470 tok/s. 12.5,3,12,13.5 left 3 MiB on card 0 and
+  #                  died at the first request. Keeping the projector on a
+  #                  card takes -ub 256: 20 % slower to read, 172 MiB free.
   #   --no-mmproj-offload
   #                  the vision projector runs on the CPU: with 42 GB of cards
   #                  instead of 44 it no longer fits beside two 192k slots.
@@ -551,7 +555,7 @@ in
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         --no-mmproj-offload \
-        -ngl 999 -ts 12.5,3,12,13.5 -fa on --jinja \
+        -ngl 999 -ts 11,5,12,13 -fa on --jinja \
         -c 393216 -np 2 --cache-ram 16384 -ctk q8_0 -ctv q8_0 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
