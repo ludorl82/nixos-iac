@@ -151,6 +151,32 @@ in
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKpNvsPeiWBsV3L7Uag841gntGP5uMoV9wUUlRVh0e4E ludorl82@bastion"
     ];
   };
+
+  # The GTX 1660 overheats (2026-12-26, measured on luna under full load): 87 C
+  # after 12 s, hardware thermal slowdown from then on at 55 W of 130, fan at
+  # its maximum, luna's other cards idle or not. The lowest power limit it takes,
+  # 70 W, is above that, so its CLOCK is capped: 75 C and 37 W at 1350 MHz.
+  # Remove once its heatsink and paste are redone and the same load stays cool.
+  # Persistence mode, or the cap is lost when the last client closes the card.
+  systemd.services.gpu-clock-cap = {
+    description = "Cap the GTX 1660's clock, its cooling cannot follow";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "systemd-modules-load.service" ];
+    path = [ config.hardware.nvidia.package.bin ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      # the driver may not be up yet this early in the boot
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    script = ''
+      nvidia-smi -pm 1
+      nvidia-smi -lgc 0,1350
+    '';
+    preStop = "nvidia-smi -rgc";
+  };
+
   security.sudo.wheelNeedsPassword = false;
   services.openssh.enable = true;
 
