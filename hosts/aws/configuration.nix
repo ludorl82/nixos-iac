@@ -7,8 +7,9 @@
 ## migrated into k3s (kuma+ntfy 2026-07-25, webdav 2026-08-06). No docker
 ## compose stack remains, and as of 2026-08-07 nothing of ours lives under
 ## /var/lib/docker any more either (the KeePass data moved to /var/lib/keepass).
-## docker stays enabled only for ad-hoc use and the three archived volumes.
-## It does still host the k3s pods for all three, pinned back onto this node.
+## docker itself was removed on 2026-12-27; two archived volumes (kuma, ntfy)
+## stay on disk under /var/lib/docker/volumes. It does still host the k3s
+## pods for all three, pinned back onto this node.
 ##
 ## Conversion notes:
 ##   - UEFI-booted (boot mode uefi-preferred). canTouchEfiVariables stays
@@ -252,11 +253,14 @@ in
     OOMPolicy = "continue";
   };
 
-  # Docker stacks (compose files + .env live in /home/ludorl82/<dir>,
-  # restored as-is). Containers are `restart: unless-stopped` so dockerd
-  # itself revives them on boot; these oneshots are the declarative glue
-  # that (re)creates them from compose on first boot / after changes.
-  virtualisation.docker.enable = true;
+  # IPv4 forwarding: this box is the WireGuard hub and routes pod traffic.
+  # Until 2026-12-27 the only thing declaring it was the docker module, as a
+  # side effect; docker is gone, the need is not. k3s also sets it when it
+  # starts, but the tunnel must not depend on that.
+  boot.kernel.sysctl = {
+    "net.ipv4.conf.all.forwarding" = true;
+    "net.ipv4.conf.default.forwarding" = true;
+  };
 
   # compose-web removed 2026-08-06 — the last docker stack on this host is
   # gone, and with it the last Cloudflare tunnel connector living outside the
@@ -314,7 +318,7 @@ in
   systemd.services.keepass-watch = {
     description = "Watch the KeePass WebDAV volume, fire the sync pipeline";
     wantedBy = [ "multi-user.target" ];
-    after = [ "docker.service" "network-online.target" ];
+    after = [ "network-online.target" ];
     # process_keepass.sh needs bash/coreutils, ssh for the trigger hop to
     # coquille, flock from util-linux, and curl + systemd-creds for the ntfy
     # failure alert. Same set the old incron extraPackages carried.
@@ -422,7 +426,7 @@ in
   users.users.ludorl82 = {
     isNormalUser = true;
     uid = 1001;
-    extraGroups = [ "wheel" "docker" ];
+    extraGroups = [ "wheel" ];
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtnA0/++hTQXzuO1a3pFc9dJbR+PN40n6+mL6+Xv3Jo ludorl82@console"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICRIase1j+Dov1zjityJs84vXVRlAdiVzf0Er0STMN3h ludorl82@macbook-air"
@@ -442,7 +446,7 @@ in
 
   # gnupg: /opt/scripts/homelab-backup.py streams its tar through
   # `gpg --symmetric` before the S3 upload.
-  environment.systemPackages = [ pyEnv pkgs.rsync pkgs.curl pkgs.docker-compose pkgs.wireguard-tools pkgs.gnupg ];
+  environment.systemPackages = [ pyEnv pkgs.rsync pkgs.curl pkgs.wireguard-tools pkgs.gnupg ];
 
   system.stateVersion = "26.05";
 }
