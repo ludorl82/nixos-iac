@@ -665,6 +665,12 @@ in
         # (labo-lire-distant, word « conso-claude »).
         ${pkgs.coreutils}/bin/install -D -m 0755 -o ludorl82 -g users \
           ${../scripts/labo-conso-claude.py} /home/ludorl82/.local/bin/labo-conso-claude
+        # The decision models' bench (k3s-iac banc-modeles) comes for its set
+        # of the day, made of the night's verdicts: the forced command of its
+        # key in hosts/coquille/configuration.nix. Reads the night's state,
+        # prints one line, writes nothing.
+        ${pkgs.coreutils}/bin/install -D -m 0755 -o ludorl82 -g users \
+          ${../scripts/decision-jour.py} /home/ludorl82/.local/bin/decision-jour
         want=${ccusageVersion}
         have=$(${docker} exec -u ludorl82 console sh -c '$HOME/.local/bin/ccusage --version 2>/dev/null' || true)
         # It prints « ccusage X.Y.Z ». A failed npm (no network) must not stop

@@ -28,6 +28,7 @@ jobs:
           - weekly-placement-test.sh
           - kiosk-desktop-test.sh
           - labo-lire-distant-test.sh
+          - decision-jour-test.sh
           - labo-taches-relais-test.sh
           - plex-watchdog-test.sh
           - night-test.sh
