@@ -273,8 +273,8 @@ in
   #
   # ALL THREE GO TO THE CHAT SERVER since 2026-09-15 (Ollama; llama-server since 2026-12-1x):
   #
-  #   0000:17:00.0  GPU-20fad635-d913-60f3-86e0-91f2f64f7536
-  #   0000:65:00.0  GPU-e6806286-fe9e-40fa-2439-7055218afde5
+  #   0000:65:00.0  GPU-20fad635-d913-60f3-86e0-91f2f64f7536  (17:00.0 until 2026-12-27)
+  #   0000:b3:00.0  GPU-e6806286-fe9e-40fa-2439-7055218afde5  (M.2 adapter, x4)
   #   0000:b5:00.0  GPU-36aacd7e-8aea-2eec-fe9b-17fc2f6be1a0  (b4:00.0 until 2026-12-18)
   #
   # The history is worth three lines because the shape flipped twice. 17:00.0
@@ -300,7 +300,7 @@ in
   # not agree: line 1 and line 5 said "2x RTX 3060", line 205 said "3x RTX 3060
   # since 2026-09-11", line 270 said "the two 3060s".
   #
-  # They are not three of the same part — 17:00.0 and 65:00.0 report 10de:2503,
+  # They are not three of the same part — 65:00.0 and b3:00.0 report 10de:2503,
   # b5:00.0 reports 10de:2504, the Lite Hash Rate variant. Same name, same 12
   # Go, different silicon binning. Nothing here depends on the difference
   # today; the `id` keeps it on record (guessing "a 3060 is a 3060" is exactly
@@ -312,21 +312,14 @@ in
   #
   # No passthrough on this host: all three are driven by the host for llama-server.
   #
-  # A fourth card since 2026-12-18: the RTX 3050 8 GB (GA106) that left luna,
-  # on an M.2 -> PCIe adapter in the free CPU M.2 slot, so it links at x4 only.
-  # Fitting it renumbered the buses behind that root complex: the 3050 is b3:00.0,
-  # the Kingston NVMe moved to b4:00.0 and the Lite Hash Rate 3060 from b4:00.0
-  # to b5:00.0. llama-server uses all four since 2026-12-18 (THE CHAT MODEL,
-  # below). The adapter has its own SATA power; it must not
-  # borrow the CPU cooler's, whose pump then stops and the CPU idles at 80 C.
-  #
-  # Since 2026-12-26 the 3060 that ran hot at 65:00.0 stands on that adapter
-  # (b3:00.0, x4; 8-pin cable straight from the PSU), luna's RTX 3050 6 GB (GA107,
-  # 70 W, no cable) took 65:00.0, and the 8 GB one went to stella. The 3060
-  # is back at 170 W: 56 C under load out there. gpu-fan-cap stays with the
-  # slot, for the 3050. stella's RTX 3060 Laptop did not fit in 65:00.0; luna has it.
+  # From 2026-12-18 to 2026-12-27 a fourth card, an RTX 3050, shared the chat
+  # model. It is gone (to be sold), and the 3060 of 17:00.0 moved to 65:00.0,
+  # the slot that ran hot; no cap on it (Ludo, 2026-12-27: gpu-fan-cap removed,
+  # git history has it). The third 3060 stands on an M.2 -> PCIe adapter in the
+  # free CPU M.2 slot (b3:00.0, x4). The adapter has its own SATA power; it must
+  # not borrow the CPU cooler's, whose pump then stops and the CPU idles at 80 C.
   labo.gpus = [
-    { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
+    { slot = "65:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b3:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
@@ -341,27 +334,6 @@ in
     open = false;
     modesetting.enable = true;
     nvidiaSettings = false;
-  };
-  # The card in 65:00.0 runs hot, whichever it is: the 3060 did until
-  # 2026-12-26, and the RTX 3050 6 GB that replaced it went to 91 C with its
-  # fan and the case fans at 100 %, slowed by the driver. Held at 40 W it stays
-  # at 79 C over a 29k-token prompt, and qwen4 loses 4 % in reading (1,417
-  # tok/s against 1,471), nothing in writing. The script also holds its fan at
-  # 90 % and speeds the case fans up while it is hot.
-  systemd.services.gpu-fan-cap = {
-    description = "Keep the RTX 3050 in the hot slot (65:00.0) at 40 W, its fan at 90 % or less";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "llama-qwen4.service" ];
-    # Skipped, not failed, once the slot is empty: the RTX 3050 is to be sold
-    # (Ludo, 2026-12-27).
-    unitConfig.ConditionPathExists = "/sys/bus/pci/devices/0000:65:00.0";
-    environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
-    serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py}";
-      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py} release";
-      Restart = "always";
-      RestartSec = 5;
-    };
   };
   hardware.nvidia-container-toolkit.enable = true;
   # k3s only auto-registers the `nvidia` containerd runtime if it finds
@@ -405,10 +377,9 @@ in
   #
   # and again at 261k with a 3840x2160 picture: 1,043 MiB free at the lowest.
   # Both fit; f16 is the better cache and still leaves about 1 GB per card.
-  # CUDA_VISIBLE_DEVICES names the three 3060s by UUID, so the same unit is
-  # right with the 3050 in the machine and after it has left. To update when one
-  # of the three is replaced. CUDA_DEVICE_ORDER=PCI_BUS_ID makes the -ts order
-  # the PCI order (17:00 / b3:00 / b5:00).
+  # CUDA_VISIBLE_DEVICES names the three 3060s by UUID, whatever their slots.
+  # To update when one of the three is replaced. CUDA_DEVICE_ORDER=PCI_BUS_ID makes the -ts order
+  # the PCI order (65:00 / b3:00 / b5:00).
   #
   # One slot: a second caller waits for the first to finish. LiteLLM gives qwen4
   # 60 s before it sends Home Assistant and the site's chat to their relief
@@ -442,8 +413,8 @@ in
   # 282 tok/s (30 min for 500k) and decodes at 37 — not worth it.
   #
   # The flags, and why:
-  #   -ts 13,14,14   17:00 / b3:00 / b5:00 (PCI order), one unit per layer, the
-  #                  output counts as one. Card 17:00 takes one less: it also
+  #   -ts 13,14,14   65:00 / b3:00 / b5:00 (PCI order), one unit per layer, the
+  #                  output counts as one. Card 65:00 takes one less: it also
   #                  holds the projector
   #   -ctk/-ctv f16  see the table above; q8_0 would free about 700 MiB a card
   #   -ot per_layer_token_embd=CPU
@@ -490,7 +461,7 @@ in
   # latest release the model bench has measured qwen4 on. A release that breaks
   # the server shows at once: postStart below asks it a real question.
   #
-  # ROLLBACK to Q6 on four cards: revert the Q4 PR, with the 3050 back in; the
+  # ROLLBACK to Q6 on four cards: revert the Q4 PR, with a fourth card in; the
   # Q6 files come back by download (~52 GB). ROLLBACK to Ollama: revert nixos-iac#393, and pull its
   # models again — /var/lib/ollama is empty since 2026-12-1x.
   systemd.services.llama-qwen4-modeles = {
