@@ -508,6 +508,11 @@ in
   # digest: nixpkgs' llama-cpp lags the Qwen4 support (b12973+). GPUs through
   # CDI (--device nvidia.com/gpu=all), the way the bench ran it.
   #
+  # THE VERSION is ../../pins.nix `llamacpp`: a numbered release (v1.2.0 since
+  # 2026-12-27, build b13119 before), moved by the Sunday update job to the
+  # latest release the model bench has measured qwen4 on. A release that breaks
+  # the server shows at once: postStart below asks it a real question.
+  #
   # ROLLBACK to Q4/256k: revert the Q6 PR; the Q4 files come back by
   # download (~36 GB). ROLLBACK to Ollama: revert nixos-iac#393, and pull its
   # models again — /var/lib/ollama is empty since 2026-12-1x.
@@ -568,7 +573,7 @@ in
         --device nvidia.com/gpu=all --network host \
         -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
         -v /var/lib/llama-qwen4:/models:ro \
-        ghcr.io/ggml-org/llama.cpp:server-cuda12-b13119@sha256:69767ed034dd325226b3981e1ee5a4a54b74cc7de838b1142afc72eda444c061 \
+        ghcr.io/ggml-org/llama.cpp:server-cuda12-${(import ../../pins.nix).llamacpp.version}@${(import ../../pins.nix).llamacpp.digest} \
         -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
         --no-mmproj-offload \

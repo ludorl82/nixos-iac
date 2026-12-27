@@ -44,6 +44,7 @@ jobs:
           - bob-essai-test.sh
           - alert-format-test.sh
           - night-queue-test.sh
+          - llamacpp-pin-test.sh
     steps:
       - uses: actions/checkout@v4
       - name: git identity for fixtures

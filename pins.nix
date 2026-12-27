@@ -1,6 +1,12 @@
 ## The two things this fleet pins BY HAND, kept in one file so they are bumped
 ## together: one PR, one deploy, one reboot window, one weekly nag.
 ##
+## A third pin lives here since 2026-12-27 and is NOT bumped by hand: `llamacpp`,
+## the llama.cpp release bob's chat server runs (hosts/bob, llama-qwen4). The
+## Sunday flake.lock bump moves it (scripts/llamacpp-pin.py, called by
+## scripts/update-flake-lock.sh) to the latest numbered release, once the model
+## bench has measured the chat's model on it. See the block below.
+##
 ## Everything else rides flake.lock. These two cannot:
 ##
 ##  * k3s — nixpkgs' k3s_1_36 stopped at 1.36.2 while upstream moved on, so
@@ -53,5 +59,16 @@
     openSha256 = "sha256-nQnXGCcvo4i7eGaVft3Xc9dRUPPH0v9Zi87cfI4i/Ys=";
     settingsSha256 = "sha256-2bWSou/9J3EojhSRXBol/+yGGu2XZ6EuCptb5qXHM14=";
     persistencedSha256 = "sha256-cGMEUXN7WPu822zZDLTSu6Owj8VXG4PNmhe9oKqMMKI=";
+  };
+
+  # llama.cpp for bob's chat (llama-qwen4), from the upstream CUDA image
+  # ghcr.io/ggml-org/llama.cpp:server-cuda12-<version>, pinned by digest.
+  # Numbered releases only (v1.2.0), one every week or two: not the bNNNNN
+  # builds, published at every change merged (Ludo, 2026-12-24, for the bench;
+  # 2026-12-27 for the chat). Written by scripts/llamacpp-pin.py, which reads
+  # and rewrites these two lines: keep one attribute per line.
+  llamacpp = {
+    version = "v1.2.0";
+    digest = "sha256:e9f4537d3414ae273e082ca8c75fef8f317d741d4e81a86dc43316c1b2110e33";
   };
 }
