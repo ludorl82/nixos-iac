@@ -737,6 +737,9 @@ publish_to_main() {
   # the site's full build passed, the leak guard included. The pages are
   # prose in form only: every sentence is a template. What nobody reads is
   # the model's answer inside the cast, which is the thing being measured.
+  # `banc-modeles.json` (each model's official name, looked up by the bench)
+  # joined on 2026-12-27: a test of a new model writes its name there, so the
+  # chain merged a test and then refused its own work, dispatch included.
   # The patterns are exact on purpose: an article or another cast still
   # stops this function.
   stray=$(grep -v -e '^src/data/architecture\.json$' \
@@ -744,6 +747,7 @@ publish_to_main() {
                  -e '^src/data/openers\.json$' \
                  -e '^src/data/fleet\.json$' \
                  -e '^public/bob-vectors\.json$' \
+                 -e '^src/data/banc-modeles\.json$' \
                  -e '^scripts/essais/[a-z0-9._-]*\.json$' \
                  -e '^public/casts/essai-[a-z0-9._-]*\.cast$' \
                  -e '^src/content/casts/essai-[a-z0-9._-]*\.md$' \
