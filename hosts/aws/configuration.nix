@@ -236,7 +236,7 @@ in
   #
   #   - zram, as on the 4 GB Pis (hosts/worker1): idle pages get compressed
   #     instead of the running binaries being dropped.
-  #   - a ceiling on comin. modules/build-limits.nix caps nix-daemon, i.e. the
+  #   - a ceiling on comin. The build-limits module caps nix-daemon, i.e. the
   #     BUILDS; the evaluation runs inside comin.service, which had no limit.
   #     comin peaked at 742 MB here while k3s peaked at 2.3 GB (12-27). Past
   #     the ceiling the evaluation dies and the deploy is missed, not the
