@@ -228,6 +228,30 @@ in
     ];
   };
 
+  # Memory headroom (2026-12-27). Twice in three days (12-24, 36 min; 12-27,
+  # 40 min and more) this box froze right after a nixos-iac merge: 4 GB, no
+  # swap, and comin evaluating the flake next to k3s, etcd and Kuma. With no
+  # swap the kernel evicts program text instead and re-reads it from disk
+  # forever: no OOM kill, SSH and the API mute, EC2 checks green.
+  #
+  #   - zram, as on the 4 GB Pis (hosts/worker1): idle pages get compressed
+  #     instead of the running binaries being dropped.
+  #   - a ceiling on comin. modules/build-limits.nix caps nix-daemon, i.e. the
+  #     BUILDS; the evaluation runs inside comin.service, which had no limit.
+  #     comin peaked at 742 MB here while k3s peaked at 2.3 GB (12-27). Past
+  #     the ceiling the evaluation dies and the deploy is missed, not the
+  #     control plane. OOMPolicy=continue: comin itself survives its child.
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+  };
+  systemd.services.comin.serviceConfig = {
+    MemoryHigh = "1300M";
+    MemoryMax = "1600M";
+    OOMScoreAdjust = 500;
+    OOMPolicy = "continue";
+  };
+
   # Docker stacks (compose files + .env live in /home/ludorl82/<dir>,
   # restored as-is). Containers are `restart: unless-stopped` so dockerd
   # itself revives them on boot; these oneshots are the declarative glue
