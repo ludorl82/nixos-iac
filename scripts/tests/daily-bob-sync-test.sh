@@ -181,6 +181,7 @@ export GH_STUB_MODE=ok
 fresh parc
 advance "$site" src/data/fleet.json '{"devices":[{"name":"gaming-01"}]}'
 advance "$site" public/bob-vectors.json '{"chunks":[{"h":"a"}]}'
+advance "$site" src/data/banc-modeles.json '{"flint":{"nom":"flint"}}'
 summary=(); fail=0
 publish_to_main "$site"
 [[ "${summary[*]}" == *"published (PR #"* ]] && ok "published them" \
