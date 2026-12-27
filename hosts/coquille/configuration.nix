@@ -450,6 +450,15 @@ in
       # pod sent (NUL-separated, on stdin) and logs each read. The private
       # half lives only in the Secret labo-mcp/labo-mcp-ssh. Meant for :2222.
       ''command="/home/ludorl82/.local/bin/labo-lire-distant",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMpEYgk406CJrVCCRIu1fceMj5RB3R3oQNYXG32cPHs labo-mcp-lire''
+      # The decision models' bench (k3s-iac banc-modeles, veille_decision.py)
+      # comes for its set of the day: the night's last verdicts as cases
+      # (scripts/decision-jour.py, installed by modules/console-container.nix).
+      # Forced to that script, which takes no argument, reads the night's
+      # state and prints one line; nothing else, and nothing is written.
+      # The same key the bench holds for bob, luna, stella and vega, each
+      # forced to its own command (Secret banc-modeles/banc-ssh). Meant for
+      # :2222 (Ludo, 2026-12-27).
+      ''command="/home/ludorl82/.local/bin/decision-jour",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAl9JPVsemSeUyCLlqBtee29AKfBEpisrLqX5i3DS1sJ banc-modeles@k3s''
     ];
   };
   security.sudo.wheelNeedsPassword = false;

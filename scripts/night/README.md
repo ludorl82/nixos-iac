@@ -152,6 +152,7 @@ D'où le partage :
 | `selection.py` | Choisit les affirmations du soir : d'abord les **lignes modifiées** du document depuis la dernière passe (`@ligne:<a>-<b>`, au plus 150), puis le **delta** (celles qui nomment un hôte ou un fichier touché par les commits), puis la **rotation** à partir d'un curseur. Une nuit couvre environ un cinquième du document ; le tour complet compte comme le « passage complet » de jadis. |
 | `night-mcp.py` | Les **seuls** outils du modèle (OpenCode n'a plus les siens) : `search`, `read`, `verdict`, `replace`. Toutes les gardes sont mécaniques (voir plus bas). |
 | `triage.py` | Envoie en passe 2 les contradictions de fait simple ; envoie à la file les relations et tout ce qui n'a pas été écrit. |
+| `../decision-jour.py` | **Sans modèle, lecture seule.** Le jeu du jour du banc des modèles de décision (k3s-iac `banc-modeles/`, « jour ») : les verdicts « confirmed » et « contradicted » que la dernière session A a rendus par un modèle, avec l'affirmation et les extraits de preuve, en cas oui/non. Commande forcée de la clé du banc sur la console (`hosts/coquille`) ; n'écrit rien. Les réponses attendues sont celles de la nuit, pas un jugement humain. |
 | `session.sh` | Le pilote d'une session : vérifie que bob répond, puis passe 1 (verdicts, lots de 40, une session neuve par lot, budget `NIGHT_P1_MIN`), tri, passe 2 (une session par contradiction, budget `NIGHT_P2_MIN`), file. |
 
 ## Les gardes (chacune répond à une erreur du banc)
