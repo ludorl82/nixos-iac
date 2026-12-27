@@ -56,16 +56,14 @@ REMOTE_SRC="/tmp/nixos-iac-deploy"
 # the same kernel check self-applied at the very end instead.
 ALL_HOSTS=(luna worker1 worker3 worker4 stella vega bob aws)
 
-# On-demand, non-k3s VMs handled OUTSIDE the k3s rolling loop below (they have
-# no node to cordon or gate on Ready, so putting them in ALL_HOSTS would hang
-# wait_node_ready and abort the run). arcade1/arcade2 are the gaming VMs on
-# luna — usually OFF (they don't autostart), so they would only update when
-# somebody sits down to play. The run wakes them, waits for comin, reboots
-# and shuts them down again. See the dedicated block after the rolling loop.
-ONDEMAND_VMS=(arcade1 arcade2)
+# The gaming VMs on ARCADE_HOST: always on, and k3s GPU nodes. Handled OUTSIDE
+# the rolling loop below because their comin only stages for the next boot
+# (modules/arcade-desktop.nix), which the loop's kernel check does not see.
+# See the dedicated block after the loop.
+ARCADES=(arcade1 arcade2)
 ARCADE_HOST="${ARCADE_HOST:-luna}"
 # Guests that could move but belong to one host: win11 on luna, which takes no
-# movable VM (Ludo, 2026-12-26). Moved off, it could not come back.
+# VM from stella or bob (Ludo, 2026-12-26). Moved off, it might not come back.
 PINNED_VMS=(win11)
 
 NODE_READY_TIMEOUT="${NODE_READY_TIMEOUT:-300}"   # wait for a node to return Ready
@@ -279,14 +277,14 @@ vm_targets() { # vm_targets <host> -> candidate peers, best first
   local h="$1" p i
   for p in "${VM_HOSTS[@]}"; do
     [ "$p" = "$h" ] && continue
-    case "${RESULT[$p]:-}" in ok|"rebooted ok") echo "$p" ;; esac
+    case "${RESULT[$p]:-}" in ok|"rebooted ok"|"reboot postponed"*) echo "$p" ;; esac
   done
   for (( i=${#VM_HOSTS[@]}-1; i>=0; i-- )); do
     p="${VM_HOSTS[$i]}"
     [ "$p" = "$h" ] && continue
     # Not the Cronicle host either: its reboot is deferred to the very end,
     # after its own guests have left, and would take a newcomer down with it.
-    case "${RESULT[$p]:-}" in ok|"rebooted ok"|UNREACHABLE|"reboot deferred"*) ;; *) echo "$p" ;; esac
+    case "${RESULT[$p]:-}" in ok|"rebooted ok"|"reboot postponed"*|UNREACHABLE|"reboot deferred"*) ;; *) echo "$p" ;; esac
   done
 }
 
@@ -381,7 +379,7 @@ restore_placement() {
       now=$(where_runs "$g") || continue   # not running anywhere: already reported
       [ "$now" = "$home" ] && continue
       case "${RESULT[$home]:-}" in
-        ok|"rebooted ok") ;;
+        ok|"rebooted ok"|"reboot postponed"*) ;;
         *) [ "$pass" -eq 1 ] && log "    guest $g: stays on $now — $home is '${RESULT[$home]:-not processed}'"
            continue ;;
       esac
@@ -397,32 +395,18 @@ restore_placement() {
   return 1
 }
 
-# Starting an arcade pins all of its memory at once (VFIO). Ask first: both what
-# the host reports available AND what is left once every running guest has taken
-# its full size — a guest that was just moved in has not touched all of its yet.
-ARCADE_HEADROOM_KIB="${ARCADE_HEADROOM_KIB:-6291456}"   # 6 GiB for the host and its pods
-arcade_has_room() { # arcade_has_room <vm> ; logs why not
-  local vm="$1" out need avail total committed
-  out=$(ssh -n "${SSH_OPTS[@]}" "$ARCADE_HOST" "
-    virsh -c qemu:///system dominfo $vm | awk '/^Max memory:/ {print \"need\", \$3}'
-    awk '/^MemTotal:/ {print \"total\", \$2} /^MemAvailable:/ {print \"avail\", \$2}' /proc/meminfo
-    for g in \$(virsh -c qemu:///system list --state-running --name); do
-      virsh -c qemu:///system dominfo \$g | awk '/^Max memory:/ {print \"guest\", \$3}'
-    done" 2>/dev/null)
-  need=$(awk '$1=="need"{print $2}' <<<"$out")
-  total=$(awk '$1=="total"{print $2}' <<<"$out")
-  avail=$(awk '$1=="avail"{print $2}' <<<"$out")
-  committed=$(awk '$1=="guest"{s+=$2} END{print s+0}' <<<"$out")
-  if [ -z "$need" ] || [ -z "$total" ] || [ -z "$avail" ]; then
-    log "$vm: cannot read the memory of $ARCADE_HOST — not starting it"; return 1
-  fi
-  if [ $(( avail - need )) -lt "$ARCADE_HEADROOM_KIB" ] \
-     || [ $(( total - committed - need )) -lt "$ARCADE_HEADROOM_KIB" ]; then
-    log "$vm: not enough memory on $ARCADE_HOST (needs $(( need / 1048576 )) GiB + $(( ARCADE_HEADROOM_KIB / 1048576 )) of headroom; available $(( avail / 1048576 )), running guests hold $(( committed / 1048576 )) of $(( total / 1048576 ))) — not starting it"
-    return 1
-  fi
-}
 # <<< vm-placement
+
+# >>> game-mode (extracted as is by scripts/tests/weekly-placement-test.sh)
+# 0 when the arcade is in game mode (the jeu taint, scripts/arcade-ctl.sh) OR
+# its node cannot be read: in doubt, nothing is rebooted under a player.
+in_game_mode() { # in_game_mode <arcade>
+  local keys
+  keys=$("${KCTL[@]}" get node "$1" -o "jsonpath='{.spec.taints[*].key}'" 2>/dev/null) || return 0
+  case " $keys " in *" jeu "*) return 0 ;; esac
+  return 1
+}
+# <<< game-mode
 
 # --------------------------------------------------------- rolling reboots
 # comin deploys pushed commits but never reboots, so kernel updates pile up
@@ -462,9 +446,21 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_REBOOTS" -eq 0 ]; then
   printf '%s\n' "${RESULT[@]}" | grep -qx "reboot pending" && record_placement
   for h in "${HOSTS[@]}"; do
     [ "${RESULT[$h]}" = "reboot pending" ] || continue
+    if [ "$h" = "$ARCADE_HOST" ]; then
+      playing=""
+      for a in "${ARCADES[@]}"; do in_game_mode "$a" && playing="$playing $a"; done
+      if [ -n "$playing" ]; then
+        log ""
+        log "--- $h: kernel reboot SKIPPED, game mode (or node unreadable):$playing ---"
+        RESULT[$h]="reboot postponed (game mode)"   # the next run takes it
+        continue
+      fi
+    fi
     # never reboot the node running Cronicle from inside the loop — that is
     # the ssh session driving this script. Deferred to after the heartbeat.
-    if [ "$h" = "$CRONICLE_NODE" ]; then
+    # Cronicle on an arcade goes down with ARCADE_HOST: same as on it.
+    if [ "$h" = "$CRONICLE_NODE" ] \
+       || { [ "$h" = "$ARCADE_HOST" ] && [[ " ${ARCADES[*]} " == *" $CRONICLE_NODE "* ]]; }; then
       CRONICLE_REBOOT="$h"
       RESULT[$h]="reboot deferred (hosts Cronicle)"
       log ""
@@ -488,6 +484,12 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_REBOOTS" -eq 0 ]; then
       FAILED=1; break
     fi
     "${KCTL[@]}" uncordon "$h" >>"$LOGFILE" 2>&1
+    # its arcades went down with it and come back by their autostart
+    if [ "$h" = "$ARCADE_HOST" ]; then
+      for a in "${ARCADES[@]}"; do
+        wait_node_ready "$a" || { log "$a: not Ready after $h's reboot"; flag "$a"; }
+      done
+    fi
     if ! wait_pods_settled "$BASELINE"; then
       RESULT[$h]="rebooted, CLUSTER REGRESSED"
       log "$h: new unhealthy pods after reboot — STOPPING further reboots"
@@ -501,21 +503,12 @@ elif [ "$SKIP_REBOOTS" -eq 1 ]; then
   log "Kernel reboots SKIPPED (--skip-reboots)"
 fi
 
-# ---------------------------------------- on-demand gaming VMs (arcade1/2)
-# arcade1/arcade2 are libvirt VMs on ARCADE_HOST, NOT k3s nodes — so they are
-# handled here, apart from the k3s-gated loop above (cordon + Ready would make
-# no sense and would hang the run). They do not autostart and, being OFF most
-# of the time, only ever applied their comin update (compiling the NVIDIA
-# kernel module takes 10-20 min at full CPU, then a reboot) at the moment
-# somebody sat down to play: choppy sound, stutter, a reboot before the game
-# (2026-11-07). So the weekly run now WAKES them, lets comin finish, reboots
-# them if the next-boot system differs from the booted one, and shuts down the
-# ones it started. A VM found already running (someone is playing) is only
-# waited on and, if needed, rebooted — never shut down.
-# Starting goes through plain `virsh start`: luna's libvirt qemu hook does the
-# game-mode cordon/uncordon and the BMC fans by itself.
+# ------------------------------------------------- the gaming VMs (arcade1/2)
+# Always on since 2026-12-27, and k3s GPU nodes. comin only stages for the next
+# boot on them ("boot" operation, never a switch under a game), so the loop
+# above cannot see it: here each one is waited on, then rebooted if the system
+# comin built differs from the booted one. Never in game mode.
 ARCADE_COMIN_TIMEOUT="${ARCADE_COMIN_TIMEOUT:-2700}"   # 45 min for comin to build+deploy
-ARCADE_VIRSH=(ssh -n "${SSH_OPTS[@]}" "$ARCADE_HOST" virsh -c qemu:///system)
 
 # comin is done when its newest build is the deployed commit and the deployer
 # has reached a verdict (idle host: both "Commit ID" lines equal). "failed" is
@@ -556,25 +549,10 @@ arcade_wait_up() {
 # <<< arcade-wait
 
 if [ "$DRY_RUN" -eq 0 ] && [ -z "$ABORTED" ]; then
-  declare -A ARC_STARTED=()
-  # 1. wake the ones that are off (both at once: the builds then overlap)
-  for h in "${ONDEMAND_VMS[@]}"; do
-    st=$("${ARCADE_VIRSH[@]}" domstate "$h" 2>/dev/null | tr -d '\r')
-    case "$st" in
-      running) log "$h: already running (in use?) — will not be shut down" ;;
-      "shut off")
-        if ! arcade_has_room "$h"; then RESULT[$h]="NOT STARTED (memory)"; FAILED=1; continue; fi
-        log "--- $h: starting it so comin can update it before the next game ---"
-        if "${ARCADE_VIRSH[@]}" start "$h" >>"$LOGFILE" 2>&1; then ARC_STARTED[$h]=1
-        else RESULT[$h]="START FAILED"; FAILED=1; log "$h: virsh start failed"; fi ;;
-      *) RESULT[$h]="state unknown ($st)"; FAILED=1; log "$h: cannot read its state on $ARCADE_HOST" ;;
-    esac
-  done
-  # 2. one at a time: wait for comin, reboot into the new system if needed
-  for h in "${ONDEMAND_VMS[@]}"; do
-    [ -n "${RESULT[$h]:-}" ] && continue
+  # One at a time: the other keeps the pods the two can share.
+  for h in "${ARCADES[@]}"; do
     if ! arcade_wait_up "$h"; then
-      RESULT[$h]="NO SSH after start"; FAILED=1; log "$h: never came up"; continue
+      RESULT[$h]="NO SSH"; FAILED=1; log "$h: does not answer (it should always be on)"; continue
     fi
     waited=0
     until arcade_comin_settled "$h"; do
@@ -591,30 +569,30 @@ if [ "$DRY_RUN" -eq 0 ] && [ -z "$ABORTED" ]; then
     # userspace library changes, and works whether comin switched or staged.
     if [ "$SKIP_REBOOTS" -eq 0 ] && ssh -n "${SSH_OPTS[@]}" "$h" \
          't=$(comin status 2>/dev/null | awk "/Outpath/{x=\$2} END{print x}"); [ -n "$t" ] && [ "$(readlink -f /run/booted-system)" != "$(readlink -f "$t")" ]' 2>/dev/null; then
+      if in_game_mode "$h"; then
+        RESULT[$h]="ok"; log "$h: update staged, reboot skipped (game mode or node unreadable)"; continue
+      fi
+      if [ "$h" = "$CRONICLE_NODE" ]; then
+        # if ARCADE_HOST is already deferred, its reboot covers this one
+        CRONICLE_REBOOT="${CRONICLE_REBOOT:-$h}"; RESULT[$h]="reboot deferred (hosts Cronicle)"; continue
+      fi
       log "--- $h: reboot into the updated system ---"
+      "${KCTL[@]}" cordon "$h" >>"$LOGFILE" 2>&1
       ssh "${SSH_OPTS[@]}" "$h" 'sudo systemctl reboot' >>"$LOGFILE" 2>&1
-      sleep 30
-      if arcade_wait_up "$h"; then RESULT[$h]="rebooted ok"; log "$h: rebooted, ssh back"
-      else RESULT[$h]="REBOOT FAILED (no ssh)"; FAILED=1; log "$h: did NOT return after reboot"; continue; fi
+      sleep 45
+      if arcade_wait_up "$h" && wait_node_ready "$h"; then
+        "${KCTL[@]}" uncordon "$h" >>"$LOGFILE" 2>&1
+        RESULT[$h]="rebooted ok"; log "$h: rebooted, Ready"
+      else
+        RESULT[$h]="REBOOT FAILED"; FAILED=1; log "$h: did NOT return after reboot, node left cordoned"; continue
+      fi
+      wait_pods_settled "$BASELINE" || { RESULT[$h]="rebooted, CLUSTER REGRESSED"; FAILED=1; }
     else
       RESULT[$h]="ok"
     fi
   done
-  # 3. put back the ones we woke
-  for h in "${!ARC_STARTED[@]}"; do
-    case "${RESULT[$h]:-}" in "ok"|"rebooted ok") ;; *) continue ;; esac   # failed ones stay up for inspection
-    log "--- $h: updated, shutting it down again ---"
-    "${ARCADE_VIRSH[@]}" shutdown --mode agent "$h" >>"$LOGFILE" 2>&1
-    off=0
-    for _ in $(seq 1 24); do
-      [ "$("${ARCADE_VIRSH[@]}" domstate "$h" 2>/dev/null | tr -d '\r')" = "shut off" ] && { off=1; break; }
-      sleep 10
-    done
-    if [ "$off" -eq 1 ]; then RESULT[$h]="updated, shut down again"
-    else RESULT[$h]="SHUTDOWN TIMEOUT (still running)"; FAILED=1; log "$h: still running 4 min after shutdown"; fi
-  done
 elif [ "$DRY_RUN" -eq 1 ]; then
-  for h in "${ONDEMAND_VMS[@]}"; do RESULT[$h]="${RESULT[$h]:-dry-run}"; done
+  for h in "${ARCADES[@]}"; do RESULT[$h]="${RESULT[$h]:-dry-run}"; done
 fi
 
 # ------------------------------------ docker host: RETIRED 2026-08-17
@@ -967,14 +945,13 @@ for h in "${HOSTS[@]}"; do
   r="${RESULT[$h]:-not checked}"
   # a deferred reboot is a healthy outcome, not a failure — it is verified by
   # next week's kernel check and, in between, by the node's own k3s monitor
-  case "$r" in ok|"rebooted ok"|"reboot deferred (hosts Cronicle)") : ;; *) FAILED=1; BAD+=("$h") ;; esac
+  case "$r" in ok|"rebooted ok"|"reboot deferred (hosts Cronicle)"|"reboot postponed (game mode)") : ;; *) FAILED=1; BAD+=("$h") ;; esac
   printf '  %-10s %s\n' "$h" "$r" | tee -a "$LOGFILE"
 done
-# On-demand gaming VMs: woken, updated by comin, rebooted if needed and shut
-# down again by the block above; "updated, shut down again" is the healthy end.
-for h in "${ONDEMAND_VMS[@]}"; do
+# The gaming VMs, from the block above.
+for h in "${ARCADES[@]}"; do
   r="${RESULT[$h]:-not checked}"
-  case "$r" in ok|"rebooted ok"|"updated, shut down again"|"dry-run") : ;; *) FAILED=1; BAD+=("$h") ;; esac
+  case "$r" in ok|"rebooted ok"|"reboot deferred (hosts Cronicle)"|"dry-run") : ;; *) FAILED=1; BAD+=("$h") ;; esac
   printf '  %-10s %s\n' "$h" "$r" | tee -a "$LOGFILE"
 done
 [ "${#FLAGGED[@]}" -gt 0 ] && log "  also failed: ${FLAGGED[*]} (see above)"

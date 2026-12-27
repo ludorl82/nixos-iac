@@ -40,7 +40,7 @@ let
   # `takesVms = false`: no peer sends a VM here, by hand, on a shutdown
   # (vm-evacuate) or in the weekly updates. The host is left out of its peers'
   # table, so vm-move refuses it before any copy. It can still send away the
-  # VMs it has.
+  # VMs it has. `takesFrom` names peers that may send one all the same.
   hosts = {
     bob = {
       address = "172.16.10.129";
@@ -57,9 +57,12 @@ let
     # stella until 2026-10-16 (same machine, same keys; the moveKey comment
     # still says vm-move@stella, it is only a label).
     luna = {
-      # Its RAM is for the arcades, win11 (pinned here, off unless Ludo starts
-      # it from Home Assistant), Frigate and bge-m3 (Ludo, 2026-12-26).
+      # Its RAM is for the arcades and win11 (pinned here, off unless Ludo
+      # starts it from Home Assistant) (Ludo, 2026-12-26). Only vega may send
+      # a guest here, for the decision bench that empties it (2026-12-27);
+      # vm-move still refuses one that does not fit.
       takesVms = false;
+      takesFrom = [ "vega" ];
       address = "172.16.10.140";
       uplink = "eno2";
       hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRPQ/e93ZBA3H6qSw31MbrnkvcRD9XM5DH2v0sgwEBM";
@@ -96,7 +99,7 @@ let
   peerTable = pkgs.writeText "vm-move-peers"
     (lib.concatStrings (lib.mapAttrsToList (n: h:
       "${n} ${h.address} ${h.uplink} ${config.labo.directLink.${n} or "-"} ${if h.fastDisk then "1" else "0"}\n")
-      (lib.filterAttrs (_: h: h.takesVms or true) peers)));
+      (lib.filterAttrs (_: h: (h.takesVms or true) || lib.elem self (h.takesFrom or [ ])) peers)));
 
   vmMove = pkgs.writeShellApplication {
     name = "vm-move";

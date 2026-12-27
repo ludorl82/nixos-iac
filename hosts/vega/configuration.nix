@@ -16,47 +16,64 @@
 ## attempt - lower risk of coming up unreachable on a box we can't see
 ## the console of.
 { config, pkgs, ... }:
+let
+  # The decision models' bench (k3s-iac banc-modeles/veille_decision.py)
+  # measures on this host's CPU at night (luna's until 2026-12-27, same Xeon
+  # W-2135), and wants the machine to itself: its RAM for a 30 GB model, its
+  # cores for times that mean something. Its forced-command key can ONLY run
+  # this:
+  #   preparer  move every running guest to stella or luna, live
+  #             (vm-evacuate). bob is left out: its RAM is the chat's. It names
+  #             the guests that left (« deplaces: »): the bench brings those
+  #             back when it is done, through modules/decision-retour.nix on
+  #             stella and luna.
+  #   etat      the guests still running here and the free RAM.
+  # A guest that could not move is said, not fatal: the bench runs beside it.
+  decisionCtl = pkgs.writeShellScript "decision-ctl" ''
+    export PATH=/run/wrappers/bin:/run/current-system/sw/bin:$PATH
+    V="virsh -c qemu:///system"
+    set -- $SSH_ORIGINAL_COMMAND
+    etat() {
+      echo "domaines: $($V list --name | tr '\n' ' ')"
+      echo "memoire_libre_kib: $(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
+    }
+    case "$1" in
+      preparer)
+        fin=$(( $(date +%s) + 1500 ))
+        partis=
+        for vm in $($V list --name); do
+          echo "déplacement de $vm"
+          sudo -n VM_EVAC_ONLY="stella luna" VM_EVAC_DEADLINE="$fin" vm-evacuate "$vm" 2>&1 | tail -n 2 || true
+          $V domstate "$vm" 2>/dev/null | grep -q running || partis="$partis $vm"
+        done
+        echo "deplaces:$partis"
+        etat
+        ;;
+      etat) etat ;;
+      *) echo "usage: preparer | etat"; exit 2 ;;
+    esac
+  '';
+in
 {
-  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-client.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ../../modules/decision-retour.nix ];
-  ## gpu=nvidia since 2026-10-24, for Frigate (k3s-iac frigate/ prefers
-  ## luna, stella and vega over bob, whose cards are Ollama's). --node-label
-  ## only takes effect at first registration: vega was registered without
-  ## it, so it was applied once by hand (`kubectl label node vega
-  ## gpu=nvidia`); the flag keeps a reinstall labelled.
-  services.k3s.extraFlags = [ "--node-ip=172.16.10.97" "--node-label=gpu=nvidia" ];
+  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-client.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/bob-livekit-host.nix ];
+  ## No GPU for k3s since 2026-12-27: the RTX 3050 8 GB went to an arcade, on
+  ## luna. The gpu=nvidia label vega got by hand must be removed by hand too
+  ## (`kubectl label node vega gpu-`).
+  services.k3s.extraFlags = [ "--node-ip=172.16.10.97" ];
 
   networking.hostName = "vega";
-  # Routage par source pour la patte VLAN50 : voir modules/dual-homed-routing.nix.
-  # RTX 3050 8 Go (GA106, 10de:2507), new, put in on 2026-12-24 with its PCIe
-  # power cable. It replaced the 6 Go one (GA107, 10de:2584), which went to
-  # luna: same name, different card (see scripts/gpu-discovery.py). Held by the
-  # host, on the NVIDIA driver, for k3s (Frigate, bge-m3, the voice).
+  # GTX 1650 (TU116, 10de:2188), from luna since 2026-12-27, at 65:00.0. It is
+  # there for the screen ONLY (Ludo): this X11SRA has neither a BMC nor onboard
+  # video, so without a card there is no POST and no console (kiosque captures
+  # its HDMI). The console runs on the kernel's own driver (nouveau, firmware
+  # from linux-firmware): no NVIDIA driver, no CDI, no gpu=nvidia, no vfio.
+  # Its three other functions: 65:00.1 HDMI audio (10de:1aeb), .2 USB 3.1
+  # controller (10de:1aec), .3 USB-C UCSI controller (10de:1aed).
   labo.gpus = [
-    { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; }
+    { slot = "65:00.0"; id = "10de:2188"; audioId = "10de:1aeb"; model = "GTX 1650"; die = "TU116"; vram = "4 Go"; }
   ];
 
-  ## Same NVIDIA + container-toolkit setup as stella (see the comments there
-  ## for the two PATH traps): the driver, the CDI spec the pod's
-  ## `runtimeClassName: nvidia-cdi` consumes, and the runtime binaries on the
-  ## k3s unit's PATH so k3s registers its nvidia runtimes.
-  nixpkgs.config.allowUnfree = true;
-  hardware.graphics.enable = true;
-  services.xserver.videoDrivers = [ "nvidia" ];
-  hardware.nvidia = {
-    package = import ../../modules/nvidia-driver.nix {
-      inherit (config.boot.kernelPackages) nvidiaPackages;
-    };
-    open = false;
-    modesetting.enable = true;
-    nvidiaSettings = false;
-  };
-  hardware.nvidia-container-toolkit.enable = true;
-  systemd.services.k3s.path = [
-    pkgs.nvidia-container-toolkit.tools
-    pkgs.nvidia-container-toolkit
-    pkgs.runc
-  ];
-
+  # Routage par source pour la patte VLAN50 : voir modules/dual-homed-routing.nix.
   labo.dualHomed = {
     enable = true;
     octet = 97;
@@ -163,6 +180,9 @@
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtnA0/++hTQXzuO1a3pFc9dJbR+PN40n6+mL6+Xv3Jo ludorl82@console"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICRIase1j+Dov1zjityJs84vXVRlAdiVzf0Er0STMN3h ludorl82@macbook-air"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKpNvsPeiWBsV3L7Uag841gntGP5uMoV9wUUlRVh0e4E ludorl82@bastion"
+      # The model bench's orchestrator (k3s-iac banc-modeles/), the key it
+      # already uses on bob, forced here to decisionCtl above: preparer / etat.
+      ''command="${decisionCtl}",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAl9JPVsemSeUyCLlqBtee29AKfBEpisrLqX5i3DS1sJ banc-modeles@k3s''
     ];
   };
   security.sudo.wheelNeedsPassword = false;

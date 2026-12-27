@@ -1,4 +1,4 @@
-## NixOS config for stella - a k3s GPU node (RTX 3050 8 GB) on a Supermicro
+## NixOS config for stella - a k3s GPU node (RTX 3060 Laptop 6 GB) on a Supermicro
 ## X11SRA-RF, BMC 172.16.10.8 (iKVM HTML5, KeePass "X11SRA-RF IPMI (stella)").
 ##
 ## This host was `encodeur` (X9SCM, Frigate's dedicated NVR) until 2026-10-17:
@@ -26,12 +26,13 @@
     "--node-label=gpu=nvidia"
   ];
 
-  ## RTX 3050 8 GB (GA106, 10de:2507) from bob since 2026-12-26, driven by the
-  ## host for k3s, never passed through. It replaced the RTX 3060 Laptop, now in
-  ## luna, in the same slot (65:00.0). That card froze POST (code 94) under BIOS
-  ## 2.0a; fine since BIOS 3.2 with slot OPROM disabled and Above 4G on.
+  ## RTX 3060 Laptop 6 GB (GA106M, 10de:2520), back from luna since 2026-12-27,
+  ## driven by the host for k3s (Frigate, bge-m3, the voice in relief), never
+  ## passed through; same slot as the RTX 3050 8 GB it replaces (65:00.0). That
+  ## card froze POST (code 94) under BIOS 2.0a; fine since BIOS 3.2 with slot
+  ## OPROM disabled and Above 4G on.
   labo.gpus = [
-    { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; }
+    { slot = "65:00.0"; id = "10de:2520"; audioId = "10de:228e"; model = "RTX 3060 Laptop"; die = "GA106M"; vram = "6 Go"; }
   ];
 
   nixpkgs.config.allowUnfree = true;

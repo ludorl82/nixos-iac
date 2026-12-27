@@ -1,70 +1,30 @@
 <!--
-  Canonical libvirt domain for the arcade1 gaming VM, which runs on `stella`.
+  Canonical libvirt domain for the arcade1 gaming VM, which runs on `luna`.
   Define/restore with:  virsh define hosts/arcade1/libvirt-domain.xml
-
-  Domains here are imperative (virsh), so this file is the git-tracked source
-  of truth for the VM's hardware. Keep it in sync after any `virsh edit` with:
-    ssh <stella> sudo virsh dumpxml [dash][dash]inactive arcade1
-  (double hyphen spelled out — a literal one is illegal inside an XML comment.)
+  Keep in sync after any `virsh edit` with:
+    ssh luna sudo virsh dumpxml [dash][dash]inactive arcade1
+  (double hyphen spelled out: a literal one is illegal inside an XML comment.)
 
   KEY CHOICES:
-    - q35 + OVMF/UEFI: q35 is the sane machine type for PCIe GPU passthrough.
-    - <hostdev> x4, managed='yes': whatever card sits at 0000:17:00.0 and its
-      other functions (17:00.1 to .3). SINCE 2026-10-08 that is a GTX 1650
-      (TU116, 10de:2188), and the slot moved from 0xb4 to 0x17: the RTX 3050
-      8GB at 0xb4 went back to stella's host for k3s. Until then, the note
-      below describes 0xb4 and the cards that held it.
-      Before: whatever card sat at 0000:b4:00.0 and its HDMI audio (0000:b4:00.1). stella already binds both to vfio-pci;
-      managed=yes lets libvirt own the vfio handoff. No explicit guest
-      addresses — libvirt auto-places each on its own pcie-root-port, which is
-      fine for a Linux guest (only Windows is fussy about GPU+audio sharing a
-      slot).
-      THE BUS CHANGED ON 2026-09-17, from 0x65 to 0xb4. Nothing was unscrewed:
-      this guest was re-pointed at the RTX 3050 6GB (GA107, 10de:2584) that
-      arcade2 used to claim, because stella's host took the 8GB GA106 at 0x65
-      for its own kubelet. Re-dealing cards between guests is exactly this —
-      an address edit on each side — and it is a DIFFERENT lever from freeing
-      a card for the host, which is an edit to stella's vfio-pci.ids.
-      2026-10-04: the 6GB left for vega and the 8GB GA106 (10de:2507)
-      was screwed into this slot, so the address did not change, only the
-      card behind it and stella's vfio-pci.ids.
-      These addresses are a SLOT, not a card, and 0x65 had held three GPUs in
-      turn: the RTX 3060 until 2026-09-11, the GTX 960 as a stopgap, then the
-      RTX 3050 GA106. Swapping the card in a slot needs no change here — only
-      stella's vfio-pci.ids has to learn the new device id, or the card comes
-      up unbound and the domain fails to start.
+    - q35 + OVMF/UEFI: the sane machine type for PCIe GPU passthrough.
+    - <hostdev> x2, managed='yes': the RTX 3050 8 GB (GA106) at 0000:b4:00.0
+      and its HDMI audio. luna binds both to vfio-pci by id. No explicit guest
+      addresses: libvirt puts each on its own pcie-root-port, fine for Linux.
     - cpu host-passthrough: gaming wants the real CPU exposed.
-    - net0 = macvtap on stella's `vlan10` (VLAN10, guest sees untagged) —
-      primary, fleet mgmt, default route. net1 = macvtap on `eno2` (untagged
-      native VLAN50) — the home LAN where the Steam Remote Play clients live.
-      Both need trustGuestRxFilters='yes' + virtio (the e1000 emulation does
-      NOT report RX-filter changes, which silently breaks inbound guest IPv6
-      NDP) — the exact lesson worker4 recorded. Either attribute needs a full
-      stop/start, not a guest reboot, to take effect.
-    - cdrom = the arcade1 installer ISO for the initial nixos-anywhere install;
-      eject it with `virsh change-media arcade1 sda` plus the eject flag once
-      installed (the flag is a double-hyphen word that cannot be written inside
-      an XML comment without making this file fail to parse).
-    - VNC + QXL: a bring-up safety net only. Once GNOME runs on the nvidia
-      virtual display, VNC shows the pre-X console, not the session — the real
-      access paths are Steam Remote Play, SSH, and `virsh console` (serial).
+    - net0 = macvtap on luna's `vlan10` (guest sees untagged), trustGuestRxFilters
+      and virtio. Changing either needs a full stop and start.
+    - cdrom = the installer ISO, empty once installed.
+    - VNC + QXL: the desktop session renders there.
+    - 12 GiB since 2026-12-27: the guest is also a k3s GPU node.
+  Autostart is set by luna's arcade-autostart unit, not by this file.
 -->
 <domain type='kvm'>
   <name>arcade1</name>
   <uuid>a4cade01-0000-4000-8000-000000000141</uuid>
-  <memory unit='KiB'>8388608</memory>
-  <currentMemory unit='KiB'>8388608</currentMemory>
-  <!-- 6 vCPU, baisse de 8 le 2026-09-17. Les DEUX invités arcade tournent en
-       meme temps quand le couple joue, et 8+8 demandait 16 vCPU sur les 12
-       fils de stella (Xeon W-2135, 6 coeurs / 12 fils). Surabonnement mesure
-       ce soir la: 5,0 pour cent de vol CPU dans l'invite, stella a 27 pour
-       cent d'inactivite, charge 10,75. 6+6 = 12, donc plus aucun vCPU en
-       trop. La topologie DOIT suivre (3 coeurs x 2 fils = 6) ou libvirt
-       refuse le domaine.
-       Si du vol persiste, l'etape suivante est 5 chacune: elle laisse deux
-       fils a l'hote pour les threads emulateur et IO de QEMU, que 6+6 ne
-       laisse pas. Le k3s de stella est draine pendant une partie, c'est ce
-       qui rend 6+6 tenable. -->
+  <memory unit='KiB'>12582912</memory>
+  <currentMemory unit='KiB'>12582912</currentMemory>
+  <!-- 6 vCPU each (3 cores x 2 threads): both arcades play at once, and 6+6 is
+       luna's 12 threads. The topology must match or libvirt refuses it. -->
   <vcpu placement='static'>6</vcpu>
   <os firmware='efi'>
     <type arch='x86_64' machine='q35'>hvm</type>
@@ -138,29 +98,17 @@
     <controller type='sata' index='0'/>
     <controller type='virtio-serial' index='0'/>
 
-    <!-- The passed-through GTX 1650 (TU116), all FOUR functions of IOMMU
-         group 7: GPU, HDMI audio, USB 3.1 host controller, USB-C UCSI. A
-         Turing card brings the two USB functions with it, and every member
-         of a group must be vfio-bound; passing all four is the simple form.
-         See the slot note in the header: an address, not a card. -->
+    <!-- The passed-through RTX 3050 8 GB (GA106, 10de:2507): the GPU and its
+         HDMI audio, the two functions of its IOMMU group. An address is a SLOT,
+         not a card (see hosts/luna/configuration.nix). -->
     <hostdev mode='subsystem' type='pci' managed='yes'>
       <source>
-        <address domain='0x0000' bus='0x17' slot='0x00' function='0x0'/>
+        <address domain='0x0000' bus='0xb4' slot='0x00' function='0x0'/>
       </source>
     </hostdev>
     <hostdev mode='subsystem' type='pci' managed='yes'>
       <source>
-        <address domain='0x0000' bus='0x17' slot='0x00' function='0x1'/>
-      </source>
-    </hostdev>
-    <hostdev mode='subsystem' type='pci' managed='yes'>
-      <source>
-        <address domain='0x0000' bus='0x17' slot='0x00' function='0x2'/>
-      </source>
-    </hostdev>
-    <hostdev mode='subsystem' type='pci' managed='yes'>
-      <source>
-        <address domain='0x0000' bus='0x17' slot='0x00' function='0x3'/>
+        <address domain='0x0000' bus='0xb4' slot='0x00' function='0x1'/>
       </source>
     </hostdev>
 

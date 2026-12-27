@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for the vm-placement block of scripts/weekly-updates.sh: where
-# the guests go back after the reboots, and whether an arcade may start.
+# the guests go back after the reboots, and whether an arcade is in game mode.
 #
 # The block is cut out of the real script between its markers and run against a
 # fake ssh whose fleet is a directory: $ROOT/<host>/<guest> holds the guest's
@@ -18,7 +18,7 @@ bad() { printf '  FAIL %s\n' "$*"; failed=$((failed+1)); }
 is()  { [ "$2" = "$3" ] && ok "$1" || bad "$1 — wanted '$3', got '$2'"; }
 has() { grep -qF -- "$2" "$ROOT/log" && ok "$1" || bad "$1 — log lacks '$2'"; }
 
-sed -n '/^# >>> vm-placement/,/^# <<< vm-placement/p;/^# >>> arcade-wait/,/^# <<< arcade-wait/p' "$SCRIPTS/weekly-updates.sh" > "$ROOT/block.sh"
+sed -n '/^# >>> vm-placement/,/^# <<< vm-placement/p;/^# >>> arcade-wait/,/^# <<< arcade-wait/p;/^# >>> game-mode/,/^# <<< game-mode/p' "$SCRIPTS/weekly-updates.sh" > "$ROOT/block.sh"
 grep -q '^restore_placement()' "$ROOT/block.sh" || { echo "vm-placement block not found" >&2; exit 1; }
 
 G=1048576
@@ -39,7 +39,7 @@ ssh() {
       cat "$ROOT/arcade-answer" 2>/dev/null; return "$(cat "$ROOT/arcade-rc" 2>/dev/null || echo 0)" ;;
   esac
   case "$cmd" in
-    *"virsh list --state-running"*) [[ $cmd == *dominfo* ]] || { ls "$ROOT/fleet/$h"; return 0; } ;;
+    *"virsh list --state-running"*) ls "$ROOT/fleet/$h"; return 0 ;;
   esac
   case "$cmd" in
     "sudo vm-move "*)
@@ -49,10 +49,6 @@ ssh() {
     "systemctl list-units"*) : ;;
     "sudo virsh dumpxml "*) return 1 ;;   # no passed-through device
     "sudo virsh domstate "*) g=${cmd##* }; [ -e "$ROOT/fleet/$h/$g" ] && echo running || echo "shut off" ;;
-    *dominfo*)  # the memory question
-      echo "need $(( 8 * G ))"
-      echo "total $(( 46 * G ))"; echo "avail $(( $(cat "$ROOT/avail") * G ))"
-      for g in "$ROOT/fleet/$h"/*; do [ -e "$g" ] && echo "guest $(cat "$g")"; done ;;
     *) echo "fake ssh: unhandled $*" >&2; return 2 ;;
   esac
 }
@@ -121,25 +117,13 @@ reset; place bob coquille 16; record_placement; rm "$ROOT/fleet/bob/coquille"
 restore_placement; rc=$?
 is "no move, exit 0" "$(cat "$ROOT/moves")$rc" "0"
 
-say "an arcade starts when there is room"
-reset; place luna worker4 4; echo 30 > "$ROOT/avail"
-arcade_has_room arcade1; is "allowed" $? 0
-
-say "2026-11-29: 38 GiB of guests on a 46 GiB host, 13 reported available"
-reset; for g in "robin 2" "worker5 4" "win11 12" "worker4 4" "coquille 16"; do place luna ${g% *} ${g#* }; done
-echo 13 > "$ROOT/avail"
-arcade_has_room arcade1; is "refused" $? 1
-has "and says why" "not enough memory on luna"
-
-say "guests that have not touched their memory yet still count"
-reset; place luna coquille 16; place luna win11 12; place luna worker4 4; place luna robin 2; echo 30 > "$ROOT/avail"
-arcade_has_room arcade1; is "refused although 30 GiB read available" $? 1
-reset; place luna coquille 16; place luna win11 12; place luna worker4 4; echo 30 > "$ROOT/avail"
-arcade_has_room arcade1; is "exactly the headroom left: allowed" $? 0
-
-say "available memory low although few guests: refused"
-reset; place luna worker4 4; echo 12 > "$ROOT/avail"
-arcade_has_room arcade1; is "refused" $? 1
+say "game mode: the jeu taint, or a node that cannot be read"
+kctl() { [ -e "$ROOT/no-api" ] && return 1; cat "$ROOT/taints" 2>/dev/null; }
+KCTL=(kctl)
+: > "$ROOT/taints"; in_game_mode arcade1; is "no taint" $? 1
+echo "node.kubernetes.io/unschedulable jeu" > "$ROOT/taints"; in_game_mode arcade1; is "jeu taint" $? 0
+echo "jeux" > "$ROOT/taints"; in_game_mode arcade1; is "another key" $? 1
+: > "$ROOT/no-api"; in_game_mode arcade1; is "unreadable counts as playing" $? 0
 
 say "arcade_wait_up: an arcade answering running or degraded is up"
 export ARC_UP_TRIES=3 ARC_UP_SLEEP=0
