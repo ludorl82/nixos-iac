@@ -327,7 +327,6 @@ in
   # slot, for the 3050. stella's RTX 3060 Laptop did not fit in 65:00.0; luna has it.
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
-    { slot = "65:00.0"; id = "10de:2584"; audioId = "10de:2291"; model = "RTX 3050"; die = "GA107"; vram = "6 Go"; }
     { slot = "b3:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
