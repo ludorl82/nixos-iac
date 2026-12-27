@@ -7,7 +7,11 @@
 #
 # Over SSH (Home Assistant's forced-command key, $SSH_ORIGINAL_COMMAND):
 #   start  <arcade1|arcade2>   game mode on
-#   stop   <arcade1|arcade2>   game mode off
+#   stop   <arcade1|arcade2>   game mode off; a game in progress may finish
+#   stop-now <arcade1|arcade2> game mode off and the game cut at once (the
+#                              night, ha-iac). Says so to the arcade by the
+#                              node annotation jeu-coupe, which steam-gate
+#                              reads and the next start removes.
 #   status <arcade1|arcade2>   prints "actif" or "inactif"
 # `--fans` (a unit argument, never reachable over SSH) sets the BMC fan mode
 # from the taints: full speed while any arcade is in game mode. The guests'
@@ -49,13 +53,19 @@ case "${vm:-}" in arcade1|arcade2) ;; *) echo "denied: bad vm"; exit 1 ;; esac
 
 case "${action:-}" in
   start)
+    kube annotate node "$vm" jeu-coupe- >/dev/null || exit 1
     kube taint node "$vm" jeu=actif:NoExecute --overwrite || exit 1
     logger -t gamemode "$vm: game mode on" 2>/dev/null
     fans
     state=$(sudo -n virsh -c qemu:///system domstate "$vm" 2>/dev/null)
     [ "$state" = running ] || echo "warning: $vm is not running (${state:-state unknown})"
     ;;
-  stop)
+  stop|stop-now)
+    # Before the taint goes, so that the arcade never sees one without the
+    # other; and also when it is gone: a game may still be finishing.
+    if [ "$action" = stop-now ]; then
+      kube annotate node "$vm" jeu-coupe=oui --overwrite || exit 1
+    fi
     game_mode "$vm"; rc=$?
     case "$rc" in
       0) kube taint node "$vm" jeu:NoExecute- || exit 1

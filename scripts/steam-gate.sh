@@ -12,7 +12,10 @@
 # steam-arcade (modules/arcade-desktop.nix), which starts with the session
 # only when $FLAG exists.
 #
-# A game in progress is never killed: Steam is closed once it has ended.
+# A game in progress is not killed: Steam is closed once it has ended. Unless
+# the node carries the annotation jeu-coupe (`arcade-ctl stop-now`, the night):
+# then the game is cut with Steam, at once (Ludo, 2026-12-27: their games save
+# by themselves). It gets a SIGTERM, then TimeoutStopSec to end.
 # Until the node has been read, nothing is touched and Steam does not start.
 # When the API is lost later, the last known state stays.
 NODE=${1:?usage: steam-gate <node> <user>}
@@ -26,6 +29,7 @@ steam_unit() { systemctl --user --machine="$PLAYER@" "$1" --no-block steam-arcad
 # Steam starts every game under `reaper SteamLaunch AppId=<n>`.
 game_running() { pgrep -u "$PLAYER" -f 'SteamLaunch AppId=' >/dev/null; }
 
+cut=""          # not empty: do not wait for the end of a game
 state=unknown   # open, closing (a game is still running), closed
 
 open_steam() {
@@ -37,16 +41,17 @@ open_steam() {
 
 close_steam() {
   rm -f "$FLAG"
-  if game_running; then
+  if [ -z "$cut" ] && game_running; then
     [ "$state" = closing ] || echo "game mode off, but a game is running: steam closes after it"
     state=closing; return 0
   fi
   steam_unit stop || true   # no session: nothing to stop
-  state=closed; echo "game mode off: steam closed"
+  state=closed; echo "game mode off: steam closed${cut:+, without waiting for a game}"
 }
 
 while true; do
-  # One line per change of the node: "[" the taint keys "]". The brackets keep
+  # One line per change of the node: "[" the taint keys "]" then the value of
+  # jeu-coupe. The brackets keep
   # "no taint" apart from "nothing read". read's timeout (status over 128) is
   # what looks again at a game that was running.
   while true; do
@@ -58,16 +63,17 @@ while true; do
     fi
     [ "$rc" = 0 ] || break
     case "$keys" in
-      "["*"]") ;;
+      "["*"]"*) ;;
       *) continue ;;
     esac
+    cut=${keys#*"]"}
     keys=${keys#"["}
-    case " ${keys%"]"} " in
+    case " ${keys%%"]"*} " in
       *" jeu "*) [ "$state" = open ] || open_steam ;;
       *) [ "$state" = closed ] || close_steam ;;
     esac
   done < <(kubectl --kubeconfig="$KUBECONFIG_FILE" get node "$NODE" --watch \
-             -o 'jsonpath=[{.spec.taints[*].key}]{"\n"}' 2>/dev/null || true)
+             -o 'jsonpath=[{.spec.taints[*].key}]{.metadata.annotations.jeu-coupe}{"\n"}' 2>/dev/null || true)
   [ "$state" != closing ] || close_steam
   sleep "$RETRY_S"
 done

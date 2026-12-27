@@ -23,6 +23,11 @@ case "$1" in
     [ -e "$ROOT/unreadable" ] && exit 1
     case "$1 $2" in
       "get node") echo "node.kubernetes.io/x $( [ -e "$ROOT/taint-$3" ] && echo jeu )" ;;
+      "annotate node") case "$4" in
+          jeu-coupe=oui) echo "$( [ -e "$ROOT/taint-$3" ] && echo tainted || echo free )" > "$ROOT/cut-$3" ;;
+          jeu-coupe-) rm -f "$ROOT/cut-$3" ;;
+          *) exit 1 ;;
+        esac ;;
       "taint node") case "$4" in
           jeu=actif:NoExecute) : > "$ROOT/taint-$3" ;;
           jeu:NoExecute-) rm "$ROOT/taint-$3" ;;
@@ -40,7 +45,7 @@ export ROOT ARCADE_PATH="$ROOT/bin"
 
 run() { out=$(SSH_ORIGINAL_COMMAND="$1" bash "$SCRIPTS/arcade-ctl.sh" 2>&1); rc=$?; }
 fan() { cat "$ROOT/fan" 2>/dev/null; }
-reset() { rm -f "$ROOT"/taint-* "$ROOT/fan" "$ROOT/unreadable"; echo running > "$ROOT/domstate"; }
+reset() { rm -f "$ROOT"/taint-* "$ROOT"/cut-* "$ROOT/fan" "$ROOT/unreadable"; echo running > "$ROOT/domstate"; }
 
 say "start and stop set and remove the taint, and drive the fans"
 reset
@@ -51,6 +56,19 @@ run "start arcade1"; is "start twice" "$rc" 0
 run "start arcade2"; run "stop arcade1"; is "the other still plays: full speed" "$(fan)" 0x01
 run "stop arcade2"; is "both done: optimal" "$(fan)" 0x02
 run "stop arcade2"; is "stop when off is fine" "$rc" 0
+
+say "stop-now also asks for the game to be cut, stop does not"
+reset
+cut() { cat "$ROOT/cut-$1" 2>/dev/null || echo no; }
+run "start arcade1"; run "stop arcade1"; is "stop: not cut" "$(cut arcade1)" no
+run "start arcade1"; run "stop-now arcade1"; is "stop-now" "$rc" 0
+is "asked before the taint goes" "$(cut arcade1)" tainted
+run "status arcade1"; is "off" "$out" inactif; is "optimal" "$(fan)" 0x02
+is "the other arcade is left alone" "$(cut arcade2)" no
+run "start arcade1"; is "the next start forgets it" "$(cut arcade1)" no
+run "stop arcade1"; run "stop-now arcade1"; is "off already: fine" "$rc" 0
+is "off already: asked all the same" "$(cut arcade1)" free
+: > "$ROOT/unreadable"; run "stop-now arcade1"; is "unreadable: fails" "$rc" 1
 
 say "a VM that is not running is said"
 reset; echo "shut off" > "$ROOT/domstate"; run "start arcade1"
@@ -63,12 +81,12 @@ run "stop arcade1"; is "stop fails" "$rc" 1
 out=$(bash "$SCRIPTS/arcade-ctl.sh" --fans 2>&1); is "fans fails" "$?" 1
 is "no fan command" "$(fan)" ""
 
-say "only the three verbs on the two arcades"
+say "only the four verbs on the two arcades"
 reset
 for c in "start win11" "reboot arcade1" "start arcade1 now" "--fans" ""; do
   run "$c"; is "refused: '$c'" "$rc" 1
 done
-is "nothing was touched" "$(ls "$ROOT" | grep -c -e taint -e '^fan$')" 0
+is "nothing was touched" "$(ls "$ROOT" | grep -c -e taint -e cut -e '^fan$')" 0
 
 printf '\n%d passed, %d failed\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]
