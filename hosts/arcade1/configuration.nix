@@ -1,15 +1,13 @@
-## arcade1: the first gaming VM — a NixOS libvirt guest on `stella` with the
-## GPU at PCI b4:00.0 passed through, an RTX 3050 8GB (GA106) since 2026-10-04
-## (stella binds it to vfio-pci; see hosts/stella/configuration.nix). NixOS, not Windows, by request: Civ 7 runs
-## under Steam Play/Proton, and the VM is a full fleet member (comin, disko,
-## private-ca) instead of a hand-managed Windows box.
+## arcade1: the first gaming VM — a NixOS libvirt guest on `luna` with the RTX
+## 3050 8 GB (GA106) at the host's b4:00.0 passed through (luna binds it to
+## vfio-pci; see hosts/luna/configuration.nix). NixOS, not Windows, by request:
+## Civ 7 runs under Steam Play/Proton, and the VM is a full fleet member
+## (comin, disko, private-ca) instead of a hand-managed Windows box.
 ##
-## ROLE: headless gaming host, streamed with Steam Remote Play. There is no
-## physical monitor, so the nvidia X server is told to start on a virtual
-## display (AllowEmptyInitialConfiguration + a Virtual modeline) and its user
-## is auto-logged into a Plasma 6 (Wayland) session at boot, which is what Steam
-## Remote Play needs running to have something to stream. Xorg (not Wayland)
-## deliberately: nvidia + headless + Remote Play is far better trodden on X11.
+## ROLE: headless gaming host, streamed with Steam Remote Play, and a k3s GPU
+## node the rest of the time (modules/arcade-node.nix). There is no physical
+## monitor: the user is auto-logged into a Plasma 6 (Wayland) session at boot,
+## which is what Steam Remote Play needs running to have something to stream.
 ##
 ## NETWORKING mirrors worker4 (the other libvirt guest): a macvtap guest sees
 ## UNTAGGED traffic, so each NIC just carries a static address, matched by the
@@ -25,10 +23,11 @@
     ./hardware-configuration.nix
     ../../modules/private-ca.nix
     ../../modules/arcade-desktop.nix
+    ../../modules/arcade-node.nix
   ];
 
-  # Gaming guest: on only while someone is playing.
-  labo.onDemand = true;
+  # Gaming guest AND k3s GPU node: always on.
+  services.k3s.extraFlags = [ "--node-ip=172.16.10.141" ];
 
   # UEFI guest (OVMF in libvirt-domain.xml). systemd-boot is fine here — a VM's
   # firmware is not the broken-BIOS mess stella's bare metal is.
@@ -112,20 +111,15 @@
   services.qemuGuest.enable = true;
 
   # --- The passed-through GPU + nvidia proprietary driver -------------------
-  # Since 2026-10-04 that card is the RTX 3050 8GB (GA106) at b4:00.0: it moved
-  # into the slot the 6GB (GA107, 2026-09-17 to 2026-10-03) left for vega.
-  # Before those: the same GA106, a GTX 960 for three days, an RTX 3060 before
-  # that. The slot did not change, so neither did this guest. Deliberately not named
-  # in the options below: what the guest needs is true of any of them.
-  # Inside the guest the card is an ordinary PCI GPU. The desktop itself does
-  # NOT run on it: modern desktops are Wayland-only (GNOME/Plasma dropped Xorg),
-  # and a headless Wayland session on nvidia with no connected monitor is
-  # fragile. So the desktop session renders on the emulated display (QXL/virtio,
-  # in libvirt-domain.xml) — which always has a virtual output, so the session
-  # starts reliably headless and is visible over VNC AND capturable by Steam
-  # Remote Play — while the nvidia 3060 stays loaded for the games to use.
-  # `modesetting` is listed first so the emulated GPU is the primary display
-  # and nvidia is the secondary/offload device.
+  # An RTX 3050 8 GB (GA106) since 2026-12-27. The driver BRANCH follows the
+  # CARD, never the guest or the slot: a pre-Turing card here would need
+  # `legacy_580`, or the games silently fall back to llvmpipe.
+  # The desktop itself does NOT run on the card: modern desktops are
+  # Wayland-only, and a headless Wayland session on nvidia with no connected
+  # monitor is fragile. It renders on the emulated display (QXL/virtio, in
+  # libvirt-domain.xml), which is visible over VNC AND capturable by Steam
+  # Remote Play, while the nvidia card stays loaded for the games. `modesetting`
+  # is listed first so the emulated GPU is primary and nvidia is offload.
   hardware.graphics.enable = true;
   hardware.graphics.enable32Bit = true;   # Proton needs 32-bit GL
   services.xserver.enable = true;
@@ -138,31 +132,7 @@
     # one is free to choose. The two guests' driver options diverge on purpose.
     open = false;
     nvidiaSettings = true;
-    # `stable` (595.84). It matched arcade2 until 2026-09-17; that guest is
-    # now pinned to legacy_580 for its GTX 960, and this one stays on `stable`
-    # because its card is Ampere (GA106 since 2026-10-04, GA107 before). Same
-    # rule, different answer per card.
-    #
-    # This was PINNED to legacy_580 from 2026-09-11 to 2026-09-14, for the
-    # three days a GTX 960 stood in for the dead 3060. That pin was not
-    # cosmetic: NVIDIA moved Maxwell, Pascal and Volta to legacy support at the
-    # 580 branch, so a GM206 on 595 gets no driver at all — the games fall back
-    # to llvmpipe and it reads as "Steam is broken" rather than as a driver
-    # mismatch. With an Ampere 3050 in the slot since 2026-09-14 — the GA106
-    # then, the GA107 6GB from 2026-09-17, the GA106 8GB again since
-    # 2026-10-04 — the constraint is gone, and
-    # `stable` also comes from the binary cache, which
-    # legacy_580 did not: that pin cost a ~10-minute kernel-module build on the
-    # guest at every rebuild.
-    #
-    # If a pre-Turing card is ever put back in arcade1's slot, this has to go
-    # back to legacy_580 (LTSB until Aug 2028) or the VM comes up with no
-    # acceleration. The rule travels with the CARD, not with the slot: arcade2
-    # is on that branch today because the GTX 960 is its card to drive — see
-    # hosts/arcade2. (worker5 was too, until it was retired on 2026-09-26.)
-    #
-    # 2026-10-08: the card is a GTX 1650 (TU116, Turing) at 17:00. Nobody
-    # borrows it: win11 runs without a card since that day.
+    # The fleet's pinned driver (../../pins.nix), like the other cards.
     package = import ../../modules/nvidia-driver.nix {
       inherit (config.boot.kernelPackages) nvidiaPackages;
     };

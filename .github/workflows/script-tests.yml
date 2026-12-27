@@ -26,6 +26,7 @@ jobs:
           - vm-move-test.sh
           - vm-evacuate-test.sh
           - weekly-placement-test.sh
+          - arcade-ctl-test.sh
           - kiosk-desktop-test.sh
           - labo-lire-distant-test.sh
           - decision-jour-test.sh

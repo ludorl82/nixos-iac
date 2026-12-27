@@ -63,7 +63,7 @@ etat = {
     "machines": {},          # bob/luna/stella/vega/nas/plex → on | off | inconnu
     "domaines": {h: None for h in VMHOSTS},   # hôte → {domaine: état} ; None = hôte injoignable
     "deplacements": {},      # vm → « src -> dst »
-    "k3s": {},               # nœud → {"planifiable": bool, "pret": bool}
+    "k3s": {},               # nœud → {"planifiable": bool, "pret": bool, "jeu": bool}
 }
 
 
@@ -175,7 +175,10 @@ def ecoute_hote(hote):
 
 def noeud(obj):
     conds = {c["type"]: c["status"] for c in obj.get("status", {}).get("conditions", [])}
-    return {"planifiable": not obj.get("spec", {}).get("unschedulable", False), "pret": conds.get("Ready") == "True"}
+    spec = obj.get("spec", {})
+    return {"planifiable": not spec.get("unschedulable", False), "pret": conds.get("Ready") == "True",
+            # the arcades' game mode (scripts/arcade-ctl.sh)
+            "jeu": any(t.get("key") == "jeu" for t in spec.get("taints") or [])}
 
 
 def ecoute_k3s():

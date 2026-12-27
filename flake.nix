@@ -288,10 +288,10 @@
       ];
     };
 
-    # arcade1 is the first gaming VM: a libvirt guest on stella with the RTX
-    # 3060 passed through (macvtap on vlan10 + eno2). GNOME + Steam/Proton for
-    # Civ 7, streamed with Steam Remote Play. NixOS, not Windows — a full
-    # fleet member. Not a k3s node (it owns a GPU and wants low latency).
+    # arcade1 is the first gaming VM: a libvirt guest on luna with an RTX 3050
+    # passed through. Steam/Proton for Civ 7, streamed with Steam Remote Play.
+    # NixOS, not Windows — a full fleet member, and a k3s GPU node when nobody
+    # plays (modules/arcade-node.nix).
     nixosConfigurations.arcade1 = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
@@ -304,9 +304,7 @@
       ];
     };
 
-    # arcade2: second gaming VM on stella. Created 2026-08-17 before its GPU
-    # exists — a spare RTX 3050 gets added + passed through when the user is
-    # back from vacation (gpu flag in hosts/arcade2/configuration.nix).
+    # arcade2: the second gaming VM on luna, twin of arcade1.
     nixosConfigurations.arcade2 = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [

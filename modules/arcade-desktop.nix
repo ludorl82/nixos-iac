@@ -52,18 +52,17 @@
   # 26.2.5, /run/opengl-driver flipped to drivers built against the new glibc,
   # and the game -- still on the old one -- segfaulted in libc four seconds
   # later. steamwebhelper, vulkandriverquery and wpctl followed, all dying in
-  # libc before reaching their own code. The arcades are on-demand: they boot
-  # when someone sits down to play, so "boot" delays an update by one session
-  # and a live switch costs the game. The nightly drift check reports an
-  # arcade left running overnight on a staged generation as STALE, which is
-  # what it is until it reboots.
+  # libc before reaching their own code. So "boot": an update waits for the
+  # next boot. Always on since 2026-12-27, they are rebooted by the weekly
+  # updates (scripts/weekly-updates.sh), never while in game mode. Until then
+  # the nightly drift check reads the staged revision (modules/drift-check.nix).
   labo.cominOperation = "boot";
 
   # --- Memory --------------------------------------------------------------
-  # The arcades are 8 GB guests since 2026-10-15 (Civ VII's minimum, 1080p
-  # low). zram is the cushion for a long late game: swapping to compressed
+  # The arcades are 12 GB guests since 2026-12-27 (8 before; a k3s agent lives
+  # there too). zram is the cushion for a long late game: swapping to compressed
   # RAM stutters a little where running out would kill the game. Check with
-  # `free -h` around turn 200; if swap fills, go back to 10 GB.
+  # `free -h` around turn 200.
   zramSwap = {
     enable = true;
     memoryPercent = 50;

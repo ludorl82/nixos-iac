@@ -1,6 +1,16 @@
 {
   "edges": [
     {
+      "from": "host:arcade1",
+      "kind": "member-of",
+      "to": "cluster:k3s"
+    },
+    {
+      "from": "host:arcade2",
+      "kind": "member-of",
+      "to": "cluster:k3s"
+    },
+    {
       "from": "host:aws",
       "kind": "member-of",
       "to": "cluster:k3s"
@@ -86,8 +96,10 @@
       "meta": {
         "arch": "x86_64-linux",
         "class": "server",
+        "k3sRole": "agent",
         "modules": [
           "arcade-desktop",
+          "arcade-node",
           "nvidia-driver",
           "private-ca"
         ],
@@ -103,8 +115,10 @@
       "meta": {
         "arch": "x86_64-linux",
         "class": "server",
+        "k3sRole": "agent",
         "modules": [
           "arcade-desktop",
+          "arcade-node",
           "nvidia-driver",
           "private-ca"
         ],
@@ -211,13 +225,10 @@
           "bob-livekit-host",
           "caps-ctrl",
           "decision-retour",
-          "drift-check",
           "dual-homed-routing",
-          "frigate-host",
           "k3s-agent",
           "kiosk-capture",
           "labo-gpus",
-          "nvidia-driver",
           "private-ca",
           "ups-client",
           "vm-host"
@@ -320,9 +331,7 @@
           "decision-retour",
           "direct-link",
           "dual-homed-routing",
-          "frigate-host",
           "k3s-agent",
-          "nvidia-driver",
           "private-ca",
           "ups-client",
           "vm-host"
