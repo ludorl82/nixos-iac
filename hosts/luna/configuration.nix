@@ -3,7 +3,7 @@
 ##
 ## ROLE: gaming host, libvirt vmHost and k3s node, with NO card of its own
 ## (2026-12-27). Two RTX 3050 8 GB (GA106) go to the two arcade guests through
-## vfio: 17:00.0 -> arcade1, 65:00.0 -> arcade2.
+## vfio: b4:00.0 -> arcade1, 65:00.0 -> arcade2. 17:00 is empty.
 ##
 ## The arcades are ALWAYS ON: they are k3s GPU nodes, their guest side,
 ## that carry the voice and the transcription. "Game mode" no longer starts a
@@ -97,13 +97,16 @@ in
   # here guessed 2504 for the 3060 when it was really 2503, and the 3050 was
   # documented at 17:00.0 long after it had actually moved to b4:00.0.
   #
+  # Read on 2026-12-27 (lspci -nn, /sys/kernel/iommu_groups):
   #   0000:03:00.0  1a03:2000  ASPEED onboard VGA    -> THIS HOST [ast]
-  #   0000:17:00.0  10de:2188  GTX 1650 (TU116)      -> arcade1   [vfio]
-  #   0000:17:00.1  10de:1aeb  its HDMI audio                     [vfio]
-  #   0000:17:00.2  10de:1aec  its USB 3.1 host controller        [vfio]
-  #   0000:17:00.3  10de:1aed  its USB-C UCSI controller          [vfio]
-  #   0000:65:00.0  10de:2184  GTX 1660 (TU116)      -> arcade2   [vfio]
-  #   0000:65:00.1..3          same three functions, same ids     [vfio]
+  #   0000:65:00.0  10de:2507  RTX 3050 8 GB (EVGA)  -> arcade2   [vfio]
+  #   0000:65:00.1  10de:228e  its HDMI audio        (group 5 with .0, alone)
+  #   0000:b4:00.0  10de:2507  RTX 3050 8 GB (Zotac) -> arcade1   [vfio]
+  #   0000:b4:00.1  10de:228e  its HDMI audio        (group 3 with .0, alone)
+  #
+  # HISTORY. Everything down to the next list of slots describes layouts that
+  # are gone: until 2026-12-27 the guests had a GTX 1650 (17:00) and a GTX 1660
+  # (65:00); the 1650 is now vega's console card, the 1660 is out.
   #
   # The RTX 3050 8GB left b4:00 for bob; 17:00 and 65:00 keep their slots.
   #
@@ -165,10 +168,10 @@ in
   # schedule on it; that is the attempt that deadlocked the kernel. It is a
   # guest card again, and the host keeps no GPU of its own.
   #
-  # vfio-pci.ids binds EIGHT functions at initrd time — the two Turing guest
-  # cards and their audio, USB and UCSI functions (vfio_pci is in
-  # boot.initrd.kernelModules below), so nothing on the host ever touches
-  # them.
+  # Until 2026-12-27 vfio-pci.ids bound EIGHT functions at initrd time, the two
+  # Turing guest cards and their audio, USB and UCSI functions. Four now: the
+  # two 3050s and their audio. vfio_pci is in boot.initrd.kernelModules below,
+  # so nothing on the host ever touches them.
   #
   # console=tty0 lands on the onboard ASPEED VGA since 2026-10-06: the local
   # monitor on the VGA port and the BMC's iKVM show the same picture, POST and
@@ -181,7 +184,7 @@ in
   # serial-getty@ttyS1 from this param.
   # The NVIDIA cards this box physically holds: two RTX 3050 8 GB (GA106),
   # both for the guests. Same ids, so binding by id takes both, which is what
-  # is wanted; each has only two functions (GPU and HDMI audio). Slots: 17:00.0
+  # is wanted; each has only two functions (GPU and HDMI audio). Slots: b4:00.0
   # -> arcade1, 65:00.0 -> arcade2 (the guests' libvirt-domain.xml address the
   # SLOT). The onboard ASPEED is deliberately not listed: `drift-ctl gpus`
   # counts NVIDIA and AMD cards only.
@@ -192,7 +195,7 @@ in
   # console=tty0 lands on the onboard ASPEED VGA; console=ttyS1 is the second
   # way in (`ipmitool ... sol activate`).
   labo.gpus = [
-    { slot = "17:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; passthrough = true; }
+    { slot = "b4:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; passthrough = true; }
     { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; passthrough = true; }
   ];
 
@@ -338,7 +341,7 @@ in
     serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
     script = ''
       V="virsh -c qemu:///system"
-      for pair in arcade1:17 arcade2:65; do
+      for pair in arcade1:b4 arcade2:65; do
         vm=''${pair%:*}
         $V dominfo "$vm" >/dev/null 2>&1 || continue
         $V autostart "$vm"

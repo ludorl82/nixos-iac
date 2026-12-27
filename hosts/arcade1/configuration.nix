@@ -1,5 +1,5 @@
 ## arcade1: the first gaming VM — a NixOS libvirt guest on `luna` with the RTX
-## 3050 8 GB (GA106) at the host's 17:00.0 passed through (luna binds it to
+## 3050 8 GB (GA106) at the host's b4:00.0 passed through (luna binds it to
 ## vfio-pci; see hosts/luna/configuration.nix). NixOS, not Windows, by request:
 ## Civ 7 runs under Steam Play/Proton, and the VM is a full fleet member
 ## (comin, disko, private-ca) instead of a hand-managed Windows box.

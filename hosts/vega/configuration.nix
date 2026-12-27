@@ -56,12 +56,23 @@ let
 in
 {
   imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-client.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/bob-livekit-host.nix ];
-  ## No card since 2026-12-27: the RTX 3050 8 GB went to an arcade, on luna.
-  ## The gpu=nvidia label vega got by hand must be removed by hand too
+  ## No GPU for k3s since 2026-12-27: the RTX 3050 8 GB went to an arcade, on
+  ## luna. The gpu=nvidia label vega got by hand must be removed by hand too
   ## (`kubectl label node vega gpu-`).
   services.k3s.extraFlags = [ "--node-ip=172.16.10.97" ];
 
   networking.hostName = "vega";
+  # GTX 1650 (TU116, 10de:2188), from luna since 2026-12-27, at 65:00.0. It is
+  # there for the screen ONLY (Ludo): this X11SRA has neither a BMC nor onboard
+  # video, so without a card there is no POST and no console (kiosque captures
+  # its HDMI). The console runs on the kernel's own driver (nouveau, firmware
+  # from linux-firmware): no NVIDIA driver, no CDI, no gpu=nvidia, no vfio.
+  # Its three other functions: 65:00.1 HDMI audio (10de:1aeb), .2 USB 3.1
+  # controller (10de:1aec), .3 USB-C UCSI controller (10de:1aed).
+  labo.gpus = [
+    { slot = "65:00.0"; id = "10de:2188"; audioId = "10de:1aeb"; model = "GTX 1650"; die = "TU116"; vram = "4 Go"; }
+  ];
+
   # Routage par source pour la patte VLAN50 : voir modules/dual-homed-routing.nix.
   labo.dualHomed = {
     enable = true;
