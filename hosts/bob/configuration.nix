@@ -353,6 +353,9 @@ in
     description = "Keep the RTX 3050 in the hot slot (65:00.0) at 40 W, its fan at 90 % or less";
     wantedBy = [ "multi-user.target" ];
     before = [ "llama-qwen4.service" ];
+    # Skipped, not failed, once the slot is empty: the RTX 3050 is to be sold
+    # (Ludo, 2026-12-27).
+    unitConfig.ConditionPathExists = "/sys/bus/pci/devices/0000:65:00.0";
     environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-fan-cap.py}";
@@ -391,24 +394,38 @@ in
   };
 
   # THE CHAT MODEL: qwen4 (Qwen4-35B-A3B) served by llama.cpp's llama-server.
-  # Since 2026-12-18: Unsloth UD-Q6_K_XL weights, 384k context, q8_0 KV cache,
-  # on all FOUR cards (Ludo, 2026-12-18: Q5 at 384k tried, then Q6 at 256k and
-  # 384k; « garder le contexte en 8 bit »). Measured that night on bob, these
-  # exact flags, 4/4 facts found at every length:
+  # Since 2026-12-27 (Ludo, who is selling the RTX 3050): Unsloth UD-Q4_K_XL
+  # weights, ONE slot of 256k, f16 KV cache, the three RTX 3060 only, the
+  # vision projector back on a card. Tried that day on bob with these flags
+  # (v1.2.0, the 3050 hidden from the server), 4/4 facts found, tools and a
+  # picture in the same request:
+  #
+  #   cache   free per card at the worst (MiB)   read @252k   decode
+  #   f16     1,081 / 1,045 / 1,797              1,623 t/s    66 t/s   <- this
+  #   q8_0    1,605 / 1,865 / 2,321              1,556        65
+  #
+  # and again at 261k with a 3840x2160 picture: 1,043 MiB free at the lowest.
+  # Both fit; f16 is the better cache and still leaves about 1 GB per card.
+  # CUDA_VISIBLE_DEVICES names the three 3060s by UUID, so the same unit is
+  # right with the 3050 in the machine and after it has left. To update when one
+  # of the three is replaced. CUDA_DEVICE_ORDER=PCI_BUS_ID makes the -ts order
+  # the PCI order (17:00 / b3:00 / b5:00).
+  #
+  # One slot: a second caller waits for the first to finish. LiteLLM gives qwen4
+  # 60 s before it sends Home Assistant and the site's chat to their relief
+  # model (k3s-iac litellm/), so a long night session can push them there.
+  #
+  # 2026-12-18 to 2026-12-27: UD-Q6_K_XL, q8_0 cache, on four cards (384k on one
+  # slot, then 2 x 224k and 2 x 192k), projector on the CPU at the end. What was
+  # measured on the way there:
   #
   #   weights, context        VRAM peak   decode   read @93k   read at the end
   #   Q4, 256k f16, 3 cards   34.4 GB     66 t/s   ~1,500      1,266 @250k
   #   Q4, 512k q8, 4 cards    39.6 GiB    61       1,263       1,003 @498k
   #   Q5, 384k q8, 4 cards    38.7 GiB    59         952*      1,009 @377k
   #   Q6, 256k q8, 4 cards    37.2 GiB    59       1,257       1,177 @248k
-  #   Q6, 384k q8, 4 cards    40.9 GiB    59         -         1,065 @377k  <- this
+  #   Q6, 384k q8, 4 cards    40.9 GiB    59         -         1,065 @377k
   #   (* while the Q6 download ran beside it)
-  #
-  # Q6_K is close to lossless against the original weights, Q4_K_XL is not;
-  # a q8_0 KV cache costs far less than that difference (f16 at 384k with Q6
-  # does not fit). The 3050 links at x4 and has 8 GB: it takes a 0.6 share.
-  # CUDA_DEVICE_ORDER=PCI_BUS_ID makes the -ts order the PCI order of
-  # labo.gpus above (CUDA's default puts the slowest card last).
   #
   # Before 2026-12-18: UD-Q4_K_XL, 256k, f16 cache, three cards,
   # since 2026-12-1x (Ludo, 2026-12-10: « remplacer Ollama par
@@ -426,70 +443,31 @@ in
   # 282 tok/s (30 min for 500k) and decodes at 37 — not worth it.
   #
   # The flags, and why:
-  #   -ts 11,5,12,13
-  #                  17:00 / the 3050 6 GB at 65:00 / b3:00 / b5:00 (PCI
-  #                  order), since 2026-12-26: one unit per layer, the output
-  #                  counts as one. Tried on the cards the same day: 611 /
-  #                  404 / 691 / 853 MiB free after a 29k-token prompt, read
-  #                  at 1,470 tok/s. 12.5,3,12,13.5 left 3 MiB on card 0 and
-  #                  died at the first request. Keeping the projector on a
-  #                  card takes -ub 256: 20 % slower to read, 172 MiB free.
-  #   --no-mmproj-offload
-  #                  the vision projector runs on the CPU: with 42 GB of cards
-  #                  instead of 44 it no longer fits beside two 192k slots.
-  #                  Images are read more slowly, text does not change.
-  #   -ts 0.85,1,0.6,1.15 (before 2026-12-26, with the 3050 8 GB)
-  #                  17:00 / 65:00 / the 3050 at b3:00 / b5:00 (PCI order);
-  #                  peak 10.7 / 11.4 / 7.5 / 11.3 GB at 377k. At 1,1,0.6,1
-  #                  card 0 sat at 11.7 of 12 GB (it also holds the vision
-  #                  projector)
-  #   -ctk/-ctv q8_0 the KV cache in 8 bits: 384k does not fit in f16
+  #   -ts 13,14,14   17:00 / b3:00 / b5:00 (PCI order), one unit per layer, the
+  #                  output counts as one. Card 17:00 takes one less: it also
+  #                  holds the projector
+  #   -ctk/-ctv f16  see the table above; q8_0 would free about 700 MiB a card
   #   -ot per_layer_token_embd=CPU
-  #                  the n-gram table (the model's second GGUF file, 22 GB at
-  #                  Q6) stays in RAM, as the model card says: RAM, not VRAM
+  #                  the n-gram table (the model's second GGUF file, 11.5 GB at
+  #                  Q4) stays in RAM, as the model card says: RAM, not VRAM
   #   --spec-type none
   #                  NO MTP: llama.cpp's MTP accepts ~28 % of its drafts on
   #                  this model and is a net LOSS (draft 2: 59.8 tok/s, draft
   #                  3: 53, none: 66.7). Ollama's MTP 2 did help (~77 at
   #                  128k); retry when llama.cpp's improves.
-  #   -np 2          TWO slots of 192k each since 2026-12-24 (Ludo); -c 393216 =
-  #                  2 x 196608. Down from 224k (-c 458752, 2026-12-23) to free
-  #                  VRAM: at 224k only 229 and 183 MiB stayed free on card 1
-  #                  and the 3050. At 240k it loaded with 7 and 5 MiB free and
-  #                  died at its first request (cublasCreate). Read
-  #                  « memory.free » of nvidia-smi, not total minus used: the
-  #                  driver keeps 377 MiB of a 3060. The three slots of 160k were
-  #                  there to keep one caller's prompt from evicting another's;
-  #                  the RAM cache does that. In 46 h of journal, 7 600
-  #                  requests: one at a time 97 to 99 % of the busy time, two
-  #                  the rest, never three. And at 160k a night session
-  #                  overflowed its slot (165 350 tokens). Every caller's limit
+  #   -np 1          ONE slot of 256k (Ludo, 2026-12-27). Every caller's limit
   #                  follows (console-container, night/session.sh,
-  #                  night-queue.sh, docs-and-drawings.sh).
+  #                  night-queue.sh, docs-and-drawings.sh). Read « memory.free »
+  #                  of nvidia-smi before raising anything, not total minus
+  #                  used: the driver keeps 377 MiB of a 3060, and a server
+  #                  with a few MiB left loads, then dies at its first request.
+  #                  In 46 h of journal (2026-12-24), 7,600 requests: one at a
+  #                  time 97 to 99 % of the busy time, two the rest.
   #   --cache-ram    16 GiB of RAM for the prompts that left their slot (Ludo,
   #                  2026-12-23; the default is 8): long night sessions, 2 to
   #                  3.5 GB each, were pushing the callers' prompts out. Full,
   #                  it leaves bob about 26 GB, which no VM comes to take
   #                  (takesVms, modules/vm-host.nix). See qwen4-warm below.
-  #                  Before that, 2026-12-21:
-  #   -np 2          TWO slots of 192k each (Ludo): -c is split
-  #                  between the slots, so every caller's window is 196608
-  #                  (the console's OpenCode in console-container, and
-  #                  scripts/night/session.sh, night-queue.sh,
-  #                  docs-and-drawings.sh follow it). Measured
-  #                  on bob that day, same image and flags:
-  #                    one request alone           57 t/s decode
-  #                    two at once                 44.5 t/s each, 89 in all
-  #                    one 88k prompt alone        1,477 t/s read, 50 decode
-  #                    two 88k prompts at once     read one after the other
-  #                    two night sessions replayed (A of 2026-12-12, 93
-  #                    steps, ~41k context): 28 t/s each, 400 s for both
-  #                    against ~460 s one after the other (-13 %): at long
-  #                    context the two slots share the decode, little gain
-  #                  VRAM: within 60 MB of -np 1 (the cache is allocated up
-  #                  front), peak 10.5 / 11.2 / 7.3 / 11.1 GB. The night's
-  #                  largest request was ~42k tokens (2026-12-12). Until
-  #                  2026-12-21: -np 1, one slot of 384k
   #   sampling       = the Modelfile Ollama shipped for qwen4 (temp 1, top_p
   #                  0.95, top_k 20, min_p 0, presence 0); callers override
   #   --alias qwen4  the name every caller and the night's /v1/models probes
@@ -513,11 +491,11 @@ in
   # latest release the model bench has measured qwen4 on. A release that breaks
   # the server shows at once: postStart below asks it a real question.
   #
-  # ROLLBACK to Q4/256k: revert the Q6 PR; the Q4 files come back by
-  # download (~36 GB). ROLLBACK to Ollama: revert nixos-iac#393, and pull its
+  # ROLLBACK to Q6 on four cards: revert the Q4 PR, with the 3050 back in; the
+  # Q6 files come back by download (~52 GB). ROLLBACK to Ollama: revert nixos-iac#393, and pull its
   # models again — /var/lib/ollama is empty since 2026-12-1x.
   systemd.services.llama-qwen4-modeles = {
-    description = "Download qwen4's GGUF files (Unsloth UD-Q6_K_XL + vision projector) for llama-server";
+    description = "Download qwen4's GGUF files (Unsloth UD-Q4_K_XL + vision projector) for llama-server";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils ];
@@ -525,7 +503,7 @@ in
       Type = "oneshot";
       RemainAfterExit = true;
       StateDirectory = "llama-qwen4";
-      # 53 GB on a home line: no timeout, resumable (curl -C -).
+      # 37 GB on a home line: no timeout, resumable (curl -C -).
       TimeoutStartSec = "infinity";
     };
     script = ''
@@ -539,16 +517,16 @@ in
         echo "$2  $f.part" | sha256sum -c --quiet
         mv "$f.part" "$f"; echo "$2" > "$f.ok"
       }
-      get UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf 106ea147064cf7844dd3c078c294542cdf71280bb71cd9fed33a3cfebbf41f33
-      get UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf 537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e
-      # The weights before 2026-12-18, once the new ones are in place: 36 GB.
-      rm -f Qwen4-35B-A3B-UD-Q4_K_XL-*
+      get UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6
+      get UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
+      # The weights of 2026-12-18 to 2026-12-27, once the new ones are in place: 52 GB.
+      rm -f Qwen4-35B-A3B-UD-Q6_K_XL-*
       get mmproj-F16.gguf 3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6
     '';
   };
 
   systemd.services.llama-qwen4 = {
-    description = "llama-server: qwen4 (Qwen4-35B-A3B Q6), 2 x 192k, on :11434 (OpenAI API)";
+    description = "llama-server: qwen4 (Qwen4-35B-A3B Q4), 1 x 256k, on :11434 (OpenAI API)";
     wantedBy = [ "multi-user.target" ];
     # The CDI generator `udevadm settle`s on the nvidia devices: without it,
     # a boot race can leave the server without its GPUs (the trap Ollama hit
@@ -563,7 +541,7 @@ in
     serviceConfig = {
       Restart = "on-failure";
       RestartSec = 30;
-      # Pulling the image (first start) + loading 30 GB into VRAM.
+      # Pulling the image (first start) + loading 23 GB of weights into VRAM.
       TimeoutStartSec = "20min";
       ExecStop = "${config.virtualisation.docker.package}/bin/docker stop -t 30 llama-qwen4";
     };
@@ -572,13 +550,13 @@ in
       exec docker run --rm --name llama-qwen4 \
         --device nvidia.com/gpu=all --network host \
         -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
+        -e CUDA_VISIBLE_DEVICES=GPU-20fad635-d913-60f3-86e0-91f2f64f7536,GPU-e6806286-fe9e-40fa-2439-7055218afde5,GPU-36aacd7e-8aea-2eec-fe9b-17fc2f6be1a0 \
         -v /var/lib/llama-qwen4:/models:ro \
         ghcr.io/ggml-org/llama.cpp:server-cuda12-${(import ../../pins.nix).llamacpp.version}@${(import ../../pins.nix).llamacpp.digest} \
-        -m /models/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf \
+        -m /models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf \
         --mmproj /models/mmproj-F16.gguf \
-        --no-mmproj-offload \
-        -ngl 999 -ts 11,5,12,13 -fa on --jinja \
-        -c 393216 -np 2 --cache-ram 16384 -ctk q8_0 -ctv q8_0 \
+        -ngl 999 -ts 13,14,14 -fa on --jinja \
+        -c 262144 -np 1 --cache-ram 16384 -ctk f16 -ctv f16 \
         -ot per_layer_token_embd=CPU \
         --spec-type none \
         --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \
@@ -611,10 +589,9 @@ in
   # so its first request does not pay for reading it (7 to 28 s; about 1 s once
   # read).
   #
-  # Slots are not tied to callers (-np 2 for four prompts, 2026-12-23). When a
-  # request starts, llama-server copies the prompts of the idle slots to RAM
-  # (--cache-ram), and gives a request the slot or the RAM entry that starts
-  # like it. What a prompt can lose is its place in RAM: the oldest entry goes
+  # There is one slot (-np 1) for four prompts. When a request starts,
+  # llama-server copies the prompt of the idle slot to RAM (--cache-ram), and
+  # gives a request the slot or the RAM entry that starts like it. What a prompt can lose is its place in RAM: the oldest entry goes
   # when the cache is full, and one long session is several GB.
   #
   # The server does not say what its cache holds, so this replays every prompt,
@@ -628,7 +605,7 @@ in
   #   - someone used qwen4 since the last round, and it has been quiet for five
   #     minutes, or a quarter of an hour has passed (a night session never
   #     goes quiet).
-  # Never when both slots are working: a caller would wait behind it. An unused
+  # Never while the slot is working: the round would wait behind it. An unused
   # server gets no round. State in /run, so a reboot starts clean.
   #
   # Two prompts are request bodies in /var/lib/qwen4-warm, site.json and
