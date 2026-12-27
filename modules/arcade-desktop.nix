@@ -11,7 +11,7 @@
 ##
 ## The host config still sets: services.displayManager.autoLogin.user,
 ## users, networking, GPU. Everything session-shaped lives here.
-{ pkgs, lib, ... }:
+{ config, pkgs, lib, ... }:
 {
   # --- Journal -> Loki -------------------------------------------------------
   # Added 2026-11-08: after the NVIDIA 595.112.07 bump nobody could see
@@ -78,7 +78,7 @@
   # --- Steam + Remote Play --------------------------------------------------
   programs.steam = {
     enable = true;
-    remotePlay.openFirewall = true;   # only in game mode: steam-gate (arcade-node.nix)
+    remotePlay.openFirewall = true;
   };
 
   # Pre-authorize the (empty) host app-id for the RemoteDesktop portal so
@@ -159,14 +159,31 @@
   systemd.targets.hibernate.enable = false;
   systemd.targets.hybrid-sleep.enable = false;
 
-  # Auto-start Steam in the session so the Remote Play host is always up the
-  # moment the VM boots. `-silent` starts it minimised to the tray. (The
-  # one-time Steam *account* login is still manual, over VNC; it persists.)
-  environment.etc."xdg/autostart/steam.desktop".text = ''
-    [Desktop Entry]
-    Type=Application
-    Name=Steam
-    Exec=steam -silent
-    NoDisplay=true
-  '';
+  # Steam in the session, so the Remote Play host is up without anybody at the
+  # screen, but in game mode only: steam-gate (arcade-node.nix) starts and
+  # stops this unit, and leaves the flag that lets it start with the session.
+  # Modelled on what the XDG autostart generator wrote for it before
+  # 2026-12-27. `-silent` starts it minimised to the tray. (The one-time Steam
+  # *account* login is still manual, over VNC; it persists.)
+  systemd.user.services.steam-arcade = {
+    description = "Steam (game mode)";
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session.target" ];
+    unitConfig = {
+      ConditionPathExists = "/run/steam-gate/open";
+      ConditionUser = config.services.displayManager.autoLogin.user;
+    };
+    # the session's PATH, not the short one NixOS gives a unit: Steam and the
+    # games look for their tools there
+    environment.PATH = lib.mkForce null;
+    restartIfChanged = false;
+    serviceConfig = {
+      Type = "exec";
+      ExitType = "cgroup";   # Steam re-executes itself when it updates
+      ExecStart = "/run/current-system/sw/bin/steam -silent";
+      TimeoutStopSec = 20;
+      Slice = "app.slice";
+    };
+  };
 }
