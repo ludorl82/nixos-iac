@@ -78,7 +78,7 @@
   # --- Steam + Remote Play --------------------------------------------------
   programs.steam = {
     enable = true;
-    remotePlay.openFirewall = true;
+    remotePlay.openFirewall = true;   # only in game mode: steam-gate (arcade-node.nix)
   };
 
   # Pre-authorize the (empty) host app-id for the RemoteDesktop portal so

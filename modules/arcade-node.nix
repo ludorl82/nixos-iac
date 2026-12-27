@@ -5,7 +5,14 @@
 ##
 ## Each host sets its own `--node-ip`. The join token is seeded by hand at
 ## /etc/rancher/k3s/token, as on every agent (modules/k3s-agent.nix).
-{ pkgs, ... }:
+{ config, pkgs, ... }:
+let
+  steamGate = pkgs.writeShellApplication {
+    name = "steam-gate";
+    runtimeInputs = [ pkgs.nftables pkgs.coreutils config.services.k3s.package ];
+    text = builtins.readFile ../scripts/steam-gate.sh;
+  };
+in
 {
   imports = [ ./k3s-agent.nix ];
 
@@ -33,4 +40,20 @@
   ## Host ports of the voice (10200) and the transcription (10300), which Home
   ## Assistant dials.
   networking.firewall.allowedTCPPorts = [ 10200 10300 ];
+
+  ## Steam Remote Play's ports are open (modules/arcade-desktop.nix) but
+  ## answer only in game mode. By hand: `systemctl stop steam-gate` opens them,
+  ## `start` hands them back to game mode.
+  systemd.services.steam-gate = {
+    description = "Steam Remote Play on the network in game mode only";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "display-manager.service" ];
+    serviceConfig = {
+      ExecStart = "${steamGate}/bin/steam-gate ${config.networking.hostName}";
+      ExecStopPost = "-${pkgs.nftables}/bin/nft delete table inet steam-gate";
+      Restart = "always";
+      RestartSec = 5;
+    };
+    unitConfig.StartLimitIntervalSec = 0;
+  };
 }
