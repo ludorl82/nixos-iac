@@ -1,8 +1,7 @@
 ## What a node needs to be able to run the Frigate pod (k3s-iac frigate/).
-## Imported on the gpu=nvidia nodes since 2026-10-24: the pod keeps no data on
-## the node any more (its data is on the QNAP's `frigate` share) and may land on
-## any of them. Frigate is pinned to luna since 2026-12-25; vega and stella
-## keep the import so the pin can be moved by one line.
+## The pod keeps no data on the node (its data is on the QNAP's `frigate`
+## share). Imported on stella only since 2026-12-27, when luna and vega lost
+## their cards.
 ##
 ## Until 2026-10-24 this module also carried Frigate's host side-cars: the
 ## low-res feed (frigate-lowres-feed.service), the recording and low-res

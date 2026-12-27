@@ -1,23 +1,19 @@
-## arcade2: the second gaming VM — a NixOS libvirt guest on `stella`, twin of
-## arcade1, with the GTX 960 passed through (stella 0000:65:00.0 10de:1401 +
-## its audio fn 0000:65:00.1 10de:0fba, IOMMU group 5, vfio-bound by stella's
-## `vfio-pci.ids`; the <hostdev>s are in hosts/arcade2/libvirt-domain.xml).
-## Created 2026-08-17 GPU-less; an RTX 3050 was installed and enabled
-## 2026-08-22 and held this slot until 2026-09-17, when the cards were re-dealt
-## — that 6GB GA107 went to arcade1 and this guest took the GM206, so stella's
-## host could keep the 8GB GA106 for k3s. The card change drags the DRIVER
-## BRANCH with it: Maxwell is legacy, see the graphics block below.
+## arcade2: the second gaming VM — a NixOS libvirt guest on `luna`, twin of
+## arcade1, with the RTX 3050 8 GB (GA106) at the host's 65:00.0 passed through
+## (the <hostdev>s are in hosts/arcade2/libvirt-domain.xml). A k3s GPU node
+## when nobody plays (modules/arcade-node.nix).
 ##
 ## `gpu` below gates the nvidia driver + 32-bit GL + videoDrivers, so the VM
-## can be run GPU-less again (emulated QXL only) by flipping it to false and
-## dropping the <hostdev>s — nvidia without a card just makes services fail.
+## can be run GPU-less (emulated QXL only) by flipping it to false and dropping
+## the <hostdev>s — nvidia without a card just makes services fail (and so does
+## modules/arcade-node.nix's container toolkit: drop that import too).
 ##
-## Everything else mirrors arcade1: Plasma 6 auto-login (ludorl82), Steam + Remote
-## Play, never lock/sleep, dual-homed VLAN10 .142 / VLAN50 .142, MAC-matched.
+## Everything else mirrors arcade1: Plasma 6 auto-login (ludorl82), Steam +
+## Remote Play, never lock/sleep, VLAN10 .142, MAC-matched.
 { config, lib, pkgs, ... }:
 let
-  # true = the GTX 960 is passed through (see header). false = emulated
-  # display only, no nvidia.
+  # true = a card is passed through (see header). false = emulated display
+  # only, no nvidia.
   gpu = true;
 in
 {
@@ -25,10 +21,11 @@ in
     ./hardware-configuration.nix
     ../../modules/private-ca.nix
     ../../modules/arcade-desktop.nix
+    ../../modules/arcade-node.nix
   ];
 
-  # Gaming guest: on only while someone is playing.
-  labo.onDemand = true;
+  # Gaming guest AND k3s GPU node: always on.
+  services.k3s.extraFlags = [ "--node-ip=172.16.10.142" ];
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
@@ -107,15 +104,8 @@ in
   hardware.graphics.enable32Bit = true;       # Proton needs 32-bit GL
   services.xserver.enable = true;
   services.xserver.videoDrivers = if gpu then [ "modesetting" "nvidia" ] else [ "modesetting" ];
-  # `stable` since 2026-10-08, when the GTX 960 (GM206, Maxwell) gave way to a
-  # GTX 1660 (TU116, Turing). From 2026-09-17 to then this was PINNED to
-  # legacy_580: NVIDIA moved Maxwell to the 580 LTSB, and on `stable` a GM206
-  # gets no driver at all — silently, Proton falls back to llvmpipe and it
-  # reads as "Steam is broken". Turing is current on `stable`, which also
-  # comes from the binary cache (legacy_580 cost a ~10-minute module build at
-  # every rebuild). The branch follows the CARD, never the guest: a
-  # pre-Turing card back in this slot means legacy_580 again. Since then it
-  # takes the fleet's pinned driver (../../pins.nix) like the other cards.
+  # The fleet's pinned driver (../../pins.nix). The branch follows the CARD,
+  # never the guest: a pre-Turing card in this slot would need `legacy_580`.
   hardware.nvidia = lib.mkIf gpu {
     modesetting.enable = true;
     open = false;
@@ -150,31 +140,6 @@ in
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICRIase1j+Dov1zjityJs84vXVRlAdiVzf0Er0STMN3h ludorl82@macbook-air"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKpNvsPeiWBsV3L7Uag841gntGP5uMoV9wUUlRVh0e4E ludorl82@bastion"
     ];
-  };
-
-  # The GTX 1660 overheats (2026-12-26, measured on luna under full load): 87 C
-  # after 12 s, hardware thermal slowdown from then on at 55 W of 130, fan at
-  # its maximum, luna's other cards idle or not. The lowest power limit it takes,
-  # 70 W, is above that, so its CLOCK is capped: 75 C and 37 W at 1350 MHz.
-  # Remove once its heatsink and paste are redone and the same load stays cool.
-  # Persistence mode, or the cap is lost when the last client closes the card.
-  systemd.services.gpu-clock-cap = {
-    description = "Cap the GTX 1660's clock, its cooling cannot follow";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "systemd-modules-load.service" ];
-    path = [ config.hardware.nvidia.package.bin ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      # the driver may not be up yet this early in the boot
-      Restart = "on-failure";
-      RestartSec = 5;
-    };
-    script = ''
-      nvidia-smi -pm 1
-      nvidia-smi -lgc 0,1350
-    '';
-    preStop = "nvidia-smi -rgc";
   };
 
   security.sudo.wheelNeedsPassword = false;

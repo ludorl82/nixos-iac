@@ -43,7 +43,7 @@
 # three GPU hosts on 2026-09-16.
 #
 # ONE KEY, TWO VERBS, dispatched on SSH_ORIGINAL_COMMAND — the pattern already
-# used by claude-ctl on coquille, arcade-ctl on stella and power-ctl on
+# used by claude-ctl on coquille, arcade-ctl on luna and power-ctl on
 # worker2. A second keypair would mean another out-of-band Secret to create,
 # rotate and eventually lose.
 #

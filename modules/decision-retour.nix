@@ -1,13 +1,13 @@
 # The way back for the decision models' bench (k3s-iac banc-modeles,
-# veille_decision.py). Before it measures on luna's CPU, the bench empties
-# luna: its movable guests go to stella or vega (hosts/luna, decision-ctl
+# veille_decision.py). Before it measures on vega's CPU, the bench empties
+# vega: its movable guests go to stella or luna (hosts/vega, decision-ctl
 # « preparer »). When it is done it brings back the ones it moved, and a move
 # is run on the SOURCE host: so the bench's key gets one forced command here.
 #
-#   ramener <vm>   move <vm> back to luna, live (vm-move). Exit 4 when the
+#   ramener <vm>   move <vm> back to vega, live (vm-move). Exit 4 when the
 #                  guest does not run here: the bench then asks the other host.
 #
-# Nothing else: the key cannot name another target than luna.
+# Nothing else: the key cannot name another target than vega.
 { pkgs, ... }:
 let
   decisionRetour = pkgs.writeShellScript "decision-retour" ''
@@ -18,8 +18,8 @@ let
     # sudo: on stella the user is not in the libvirtd group, and a plain virsh
     # fails on polkit, which read as « not here » (2026-12-25: two guests stayed).
     sudo -n virsh -c qemu:///system domstate "$2" 2>/dev/null | grep -q running || { echo "$2 ne roule pas ici"; exit 4; }
-    echo "retour de $2 vers luna"
-    sudo -n vm-move "$2" luna 2>&1 | tail -n 3
+    echo "retour de $2 vers vega"
+    sudo -n vm-move "$2" vega 2>&1 | tail -n 3
     exit "''${PIPESTATUS[0]}"
   '';
 in
