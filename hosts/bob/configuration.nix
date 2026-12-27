@@ -455,6 +455,10 @@ in
   # Run in docker (already on, line ~147) from the upstream image pinned by
   # digest: nixpkgs' llama-cpp lags the Qwen4 support (b12973+). GPUs through
   # CDI (--device nvidia.com/gpu=all), the way the bench ran it.
+  # --health-cmd: the image's own check asks port 8080, the server's default,
+  # so docker showed the container « unhealthy » for as long as it ran on
+  # 11434. Nothing reads that status (the unit's postStart and Kuma ask
+  # /health themselves); it only misled whoever ran `docker ps`.
   #
   # THE VERSION is ../../pins.nix `llamacpp`: a numbered release (v1.2.0 since
   # 2026-12-27, build b13119 before), moved by the Sunday update job to the
@@ -519,6 +523,7 @@ in
     script = ''
       exec docker run --rm --name llama-qwen4 \
         --device nvidia.com/gpu=all --network host \
+        --health-cmd 'curl -fsS -o /dev/null http://127.0.0.1:11434/health' \
         -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
         -e CUDA_VISIBLE_DEVICES=GPU-20fad635-d913-60f3-86e0-91f2f64f7536,GPU-e6806286-fe9e-40fa-2439-7055218afde5,GPU-36aacd7e-8aea-2eec-fe9b-17fc2f6be1a0 \
         -v /var/lib/llama-qwen4:/models:ro \
