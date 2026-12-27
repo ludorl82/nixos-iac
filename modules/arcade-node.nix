@@ -9,7 +9,7 @@
 let
   steamGate = pkgs.writeShellApplication {
     name = "steam-gate";
-    runtimeInputs = [ pkgs.nftables pkgs.coreutils config.services.k3s.package ];
+    runtimeInputs = [ pkgs.systemd pkgs.procps pkgs.coreutils config.services.k3s.package ];
     text = builtins.readFile ../scripts/steam-gate.sh;
   };
 in
@@ -41,16 +41,15 @@ in
   ## Assistant dials.
   networking.firewall.allowedTCPPorts = [ 10200 10300 ];
 
-  ## Steam Remote Play's ports are open (modules/arcade-desktop.nix) but
-  ## answer only in game mode. By hand: `systemctl stop steam-gate` opens them,
-  ## `start` hands them back to game mode.
+  ## Steam runs in game mode only (scripts/steam-gate.sh; the Steam unit itself
+  ## is steam-arcade, modules/arcade-desktop.nix). To use Steam outside game
+  ## mode, over VNC: `systemctl stop steam-gate`, then start it from the menu.
   systemd.services.steam-gate = {
-    description = "Steam Remote Play on the network in game mode only";
+    description = "Steam in game mode only";
     wantedBy = [ "multi-user.target" ];
-    before = [ "display-manager.service" ];
     serviceConfig = {
-      ExecStart = "${steamGate}/bin/steam-gate ${config.networking.hostName}";
-      ExecStopPost = "-${pkgs.nftables}/bin/nft delete table inet steam-gate";
+      ExecStart = "${steamGate}/bin/steam-gate ${config.networking.hostName} ${config.services.displayManager.autoLogin.user}";
+      RuntimeDirectory = "steam-gate";
       Restart = "always";
       RestartSec = 5;
     };

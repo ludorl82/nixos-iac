@@ -1,67 +1,73 @@
-# steam-gate: Steam Remote Play answers on the network only while this arcade
-# is in game mode (the taint `jeu` on its own k3s node, scripts/arcade-ctl.sh),
-# so that nobody plays next to the voice pods by forgetting the switch.
+# steam-gate: Steam runs only while this arcade is in game mode (the taint
+# `jeu` on its own k3s node, scripts/arcade-ctl.sh), so that nobody plays next
+# to the voice pods by forgetting the switch.
+#
+# Closing Remote Play's ports is not enough (tried on 2026-12-27): Steam also
+# opens an "indirect connection" to its clients through Valve's servers, from
+# the inside, and they went on offering the arcade.
 #
 # Runs on the arcade as root (modules/arcade-node.nix), wrapped by
 # writeShellApplication. Watches the node with the kubelet's own credentials,
-# which may read that one node.
+# which may read that one node. Steam itself is the player's user unit
+# steam-arcade (modules/arcade-desktop.nix), which starts with the session
+# only when $FLAG exists.
 #
-# The gate is its own nftables table, ahead of every iptables chain: a
-# firewall reload or kube-router cannot undo or reorder it. It drops
-# established flows too: Steam clients keep their connection open, and would go
-# on offering the arcade. A stream in progress is therefore cut when game mode
-# goes off; the game itself keeps running.
-#
-# Closed until the node has been read once. When the API is lost later, the
-# last known state stays.
-NODE=${1:?usage: steam-gate <node>}
+# A game in progress is never killed: Steam is closed once it has ended.
+# Until the node has been read, nothing is touched and Steam does not start.
+# When the API is lost later, the last known state stays.
+NODE=${1:?usage: steam-gate <node> <user>}
+PLAYER=${2:?usage: steam-gate <node> <user>}
 KUBECONFIG_FILE=${STEAM_GATE_KUBECONFIG:-/var/lib/rancher/k3s/agent/kubelet.kubeconfig}
+FLAG=${STEAM_GATE_FLAG:-/run/steam-gate/open}
 RETRY_S=${STEAM_GATE_RETRY_S:-5}
+GAME_POLL_S=${STEAM_GATE_GAME_POLL_S:-15}
 
-close_gate() {
-  nft -f - <<'NFT'
-table inet steam-gate
-delete table inet steam-gate
-table inet steam-gate {
-  chain input {
-    type filter hook input priority -10; policy accept;
-    iif "lo" accept
-    tcp dport { 27036, 27037 } drop
-    udp dport { 10400, 10401, 27031-27036 } drop
-  }
-}
-NFT
-}
+steam_unit() { systemctl --user --machine="$PLAYER@" "$1" --no-block steam-arcade.service; }
+# Steam starts every game under `reaper SteamLaunch AppId=<n>`.
+game_running() { pgrep -u "$PLAYER" -f 'SteamLaunch AppId=' >/dev/null; }
 
-open_gate() {
-  nft -f - <<'NFT'
-table inet steam-gate
-delete table inet steam-gate
-NFT
+state=unknown   # open, closing (a game is still running), closed
+
+open_steam() {
+  : > "$FLAG"
+  # No session yet: the unit will start with it, the flag is there.
+  steam_unit start || echo "steam not started now (no session yet?)"
+  state=open; echo "game mode on: steam started"
 }
 
-state=closed
-close_gate
-echo "closed until $NODE has been read"
+close_steam() {
+  rm -f "$FLAG"
+  if game_running; then
+    [ "$state" = closing ] || echo "game mode off, but a game is running: steam closes after it"
+    state=closing; return 0
+  fi
+  steam_unit stop || true   # no session: nothing to stop
+  state=closed; echo "game mode off: steam closed"
+}
 
 while true; do
-  # One line per change of the node, "[]" or the list of taint keys. The
-  # brackets keep "no taint" apart from "nothing read".
-  while read -r keys; do
+  # One line per change of the node: "[" the taint keys "]". The brackets keep
+  # "no taint" apart from "nothing read". read's timeout (status over 128) is
+  # what looks again at a game that was running.
+  while true; do
+    rc=0; keys=""
+    read -r -t "$GAME_POLL_S" keys || rc=$?
+    if [ "$rc" -gt 128 ]; then
+      [ "$state" != closing ] || close_steam
+      continue
+    fi
+    [ "$rc" = 0 ] || break
     case "$keys" in
       "["*"]") ;;
       *) continue ;;
     esac
     keys=${keys#"["}
     case " ${keys%"]"} " in
-      *" jeu "*) want=open ;;
-      *) want=closed ;;
+      *" jeu "*) [ "$state" = open ] || open_steam ;;
+      *) [ "$state" = closed ] || close_steam ;;
     esac
-    [ "$want" = "$state" ] && continue
-    if [ "$want" = open ]; then open_gate; else close_gate; fi
-    state=$want
-    echo "game mode changed: $state"
   done < <(kubectl --kubeconfig="$KUBECONFIG_FILE" get node "$NODE" --watch \
              -o 'jsonpath=[{.spec.taints[*].key}]{"\n"}' 2>/dev/null || true)
+  [ "$state" != closing ] || close_steam
   sleep "$RETRY_S"
 done
