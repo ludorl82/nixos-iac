@@ -9,8 +9,17 @@
 {
   imports = [ ./k3s-agent.nix ];
 
-  ## The nodes are new, so the label applies at their first registration.
-  services.k3s.extraFlags = [ "--node-label=gpu=nvidia" ];
+  ## Reserved for the voice, the transcription and their benches: a game needs
+  ## the RAM, so ordinary pods stay out. Those workloads tolerate
+  ## dedicated=voix (never jeu, which is game mode); Alloy already tolerates
+  ## any `dedicated`.
+  ##
+  ## The nodes are new, so the label and the taint apply at their first
+  ## registration.
+  services.k3s.extraFlags = [
+    "--node-label=gpu=nvidia"
+    "--node-taint=dedicated=voix:NoSchedule"
+  ];
 
   ## Pods use `runtimeClassName: nvidia-cdi`; the two PATH traps behind the
   ## three packages are explained in hosts/stella/configuration.nix.
