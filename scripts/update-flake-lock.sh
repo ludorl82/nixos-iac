@@ -8,8 +8,8 @@
 # temp dir there, `nix flake update`, copy the lock back.
 #
 # Since 2026-09-16 nobody merges this. The bump is pushed to `canary`, which
-# the canary hosts (labo.canary = true: worker3, worker4) follow as comin's
-# testing branch and switch to within minutes. A PR canary → master is opened
+# the canary host (labo.canary = true: vega) follows as comin's
+# testing branch and switches to within minutes. A PR canary → master is opened
 # for the eval gate and the paper trail; scripts/flake-canary.sh promotes it
 # (fast-forward master) after a day of healthy soak, or resets the branch on
 # a red canary. This script never touches master directly.
@@ -61,7 +61,7 @@ git diff --quiet pins.nix || pin="; ${llama#llama.cpp pin: }"
 git checkout -q -B "$BRANCH"
 git add flake.lock pins.nix
 git commit -q -m "chore: weekly flake.lock update ($summary input(s) moved$pin)" \
-  -m "Pushed to canary; worker3/worker4 switch to it now, master follows after a day of soak (scripts/flake-canary.sh)."
+  -m "Pushed to canary; vega switches to it now, master follows after a day of soak (scripts/flake-canary.sh)."
 git push -q -f origin "$BRANCH"
 
 if gh pr list -R ludorl82/nixos-iac --head "$BRANCH" --state open --json number --jq length | grep -q '^0$'; then
@@ -69,7 +69,7 @@ if gh pr list -R ludorl82/nixos-iac --head "$BRANCH" --state open --json number 
     --title "chore: weekly flake.lock update (canary)" \
     --body "Automated weekly input bump (Cronicle → coquille → nix on bob), on the \`canary\` branch.
 
-**Nobody merges this.** worker3 and worker4 follow \`canary\` as comin's testing branch and switch to it within minutes. \`scripts/flake-canary.sh\` (daily, 20:00) fast-forwards master to it once both canaries have run it for 24 h reachable, \`running\` and Ready in k3s, and the eval check here is green; if a canary is unhealthy or never deployed it, the branch is reset to master and this PR is closed with the reason. Every other host, aws included, deploys on promotion." >&2
+**Nobody merges this.** vega follows \`canary\` as comin's testing branch and switches to it within minutes. \`scripts/flake-canary.sh\` (daily, 20:00) fast-forwards master to it once it has run there for 24 h reachable, \`running\` and Ready in k3s, and the eval check here is green; if a canary is unhealthy or never deployed it, the branch is reset to master and this PR is closed with the reason. Every other host, aws included, deploys on promotion." >&2
   echo "flake.lock: canary pushed, PR opened ($summary input(s) moved)"
 else
   echo "flake.lock: canary refreshed ($summary input(s) moved), soak clock restarts"

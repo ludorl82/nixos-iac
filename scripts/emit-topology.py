@@ -69,7 +69,6 @@ if missing:
 CLASS = {
     "worker1": "sbc", "worker2": "sbc",                     # Raspberry Pi 5
     "nova": "sbc",                                          # Raspberry Pi 5
-    "worker3": "vm", "worker4": "vm", "worker5": "vm",      # k3s guests
     "coquille": "vm",                                       # console guest
     "aws": "cloud-vm",                                      # EC2
 }

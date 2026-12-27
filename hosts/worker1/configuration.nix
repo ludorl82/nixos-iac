@@ -19,7 +19,7 @@
 ## worker1 was - untagged frames are VLAN50 (192.168.50.131/23, secondary,
 ## no default route), VLAN10 rides tagged on top (172.16.10.131/23 +
 ## <prefix>::83, carries the default route). Same shape as
-## hosts/worker5, which is the reference for the fleet.
+## hosts/worker2.
 ##
 ## The NIC is **end0**, not eth0: the RPi vendor kernel's macb driver plus
 ## systemd's default naming policy lands on end0 on a Pi5 (verified on the
@@ -105,7 +105,7 @@
   };
   # Tagged VLAN10 = primary. IPv6 follows the hex(last-octet) convention
   # (131 -> 0x83); the v6 default route comes from pfSense's RA, same as
-  # worker5. "~." forces every lookup at pfSense's Unbound, without which
+  # worker2. "~." forces every lookup at pfSense's Unbound, without which
   # systemd-resolved falls back to public resolvers that can't see tptpt.in.
   systemd.network.networks."20-vlan10" = {
     matchConfig.Name = "vlan10";

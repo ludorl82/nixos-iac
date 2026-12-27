@@ -10,7 +10,7 @@
 # does NOT touch flake.lock and does NOT rebuild hosts — the 06:00 "Weekly
 # IaC update PRs" job is the single flake.lock owner (bump built and
 # eval-tested on bob, PR opened, merge is the deploy), and comin on every
-# host (canary worker3, auto-deploy pipeline of 2026-07-30) builds and
+# host (canary vega, auto-deploy pipeline of 2026-07-30) builds and
 # switches on its own. The rebuild loop that used to live here is gone: it
 # double-built every host and stamped them revision "dirty" (rsync shipped
 # no .git), breaking the nixos drift check. Convergence checking belongs to
@@ -36,7 +36,7 @@
 # Usage:
 #   weekly-updates.sh                     # full run
 #   weekly-updates.sh --dry-run           # no changes anywhere
-#   weekly-updates.sh --hosts bob,worker3 # subset (revision check only)
+#   weekly-updates.sh --hosts bob,worker1 # subset (revision check only)
 #   weekly-updates.sh --skip-reboots      # no kernel reboots this run
 #   weekly-updates.sh --skip-appliances   # NixOS fleet only
 #   weekly-updates.sh --no-gate           # skip health gating (emergencies)
@@ -54,7 +54,7 @@ REMOTE_SRC="/tmp/nixos-iac-deploy"
 # worker2 (the bastion since 2026-08-05) - rebooting it from the rolling
 # loop would kill the run mid-flight and leave the node cordoned. It gets
 # the same kernel check self-applied at the very end instead.
-ALL_HOSTS=(luna worker1 worker3 worker4 stella vega bob aws)
+ALL_HOSTS=(luna worker1 stella vega bob aws)
 
 # The gaming VMs on ARCADE_HOST: always on, and k3s GPU nodes. Handled OUTSIDE
 # the rolling loop below because their comin only stages for the next boot
@@ -231,9 +231,9 @@ fi
 
 # Report which libvirt guests a host reboot will take down, and whether each
 # comes back on its own. The reboot loop reasons about HOSTS; guests are
-# invisible to it, and that gap is easy to misread — bob hosts worker3 and
-# coquille, so "reboot bob" silently means "reboot the Claude Code console
-# too". It is handled (worker3 cold-starts via libvirt-guests, coquille is
+# invisible to it, and that gap is easy to misread — when bob hosted
+# coquille, "reboot bob" silently meant "reboot the Claude Code console
+# too". It is handled (a plain guest cold-starts via libvirt-guests, coquille is
 # managedsave'd and restored by a dedicated unit), but nothing said so, and an
 # operator watching the log had no way to tell a handled guest from one that
 # would simply stay down. Reporting only; nothing here changes behaviour.
@@ -719,14 +719,15 @@ for l in sys.stdin:
   # FAILED=1 on a morning where every host, appliance and update was fine (the
   # AP was `upgradable: false` all along). Retry into the cold controller
   # instead of judging it on the first answer.
+  # Any node serves the controller's LoadBalancer port; worker1 is always on.
   UNIFI_PW="$(/usr/local/bin/kp-get 'UniFi Controller (automation)')"
   UNIFI_JAR=$(mktemp)
   AP_UPG=""
   for _try in 1 2 3 4 5 6; do
     printf '{"username":"admin","password":"%s"}' "$UNIFI_PW" | \
       curl -sk -m 20 -c "$UNIFI_JAR" -H "Content-Type: application/json" --data @- \
-      https://172.16.10.134:8443/api/login >/dev/null 2>&1
-    AP_UPG=$(curl -sk -m 20 -b "$UNIFI_JAR" https://172.16.10.134:8443/api/s/default/stat/device 2>/dev/null \
+      https://172.16.10.131:8443/api/login >/dev/null 2>&1
+    AP_UPG=$(curl -sk -m 20 -b "$UNIFI_JAR" https://172.16.10.131:8443/api/s/default/stat/device 2>/dev/null \
       | python3 -c 'import json,sys
 for d in json.load(sys.stdin).get("data",[]):
     if d.get("mac")=="f0:9f:c2:30:d0:4e": print("yes" if d.get("upgradable") else "no")' 2>/dev/null)
@@ -737,7 +738,7 @@ for d in json.load(sys.stdin).get("data",[]):
     yes)
       curl -sk -m 20 -b "$UNIFI_JAR" -X POST -H "Content-Type: application/json" \
         -d '{"cmd":"upgrade","mac":"f0:9f:c2:30:d0:4e"}' \
-        https://172.16.10.134:8443/api/s/default/cmd/devmgr >/dev/null 2>&1
+        https://172.16.10.131:8443/api/s/default/cmd/devmgr >/dev/null 2>&1
       log "UniFi: AP firmware upgrade triggered" ;;
     no)  log "UniFi: AP firmware current" ;;
     # A controller that will not answer after 90 s blocks nothing: the AP keeps

@@ -30,13 +30,13 @@
   systemd.network.networks."10-lan" = {
     matchConfig.MACAddress = "52:54:00:00:01:37";
     networkConfig = {
-      # IPv4 only, like worker5 and the other macvtap guests: voip.ms and
+      # IPv4 only, like the other macvtap guests: voip.ms and
       # Home Assistant are both reached over IPv4.
       Address = [ "172.16.10.137/23" ];
       Gateway = "172.16.10.254";
       DNS = [ "172.16.10.254" ];
     };
-    # "~." sends every lookup to pfSense's Unbound (see worker4).
+    # "~." sends every lookup to pfSense's Unbound (see worker1).
     domains = [ "tptpt.in" "telepitpit.com" "~." ];
   };
   networking.search = [ "tptpt.in" "telepitpit.com" ];

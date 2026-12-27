@@ -36,9 +36,13 @@
     type = lib.types.bool;
     default = false;
     description = ''
-      Follow the `canary` branch as comin's testing branch. Set on the
-      expendable hosts (the two k3s VMs) — never on aws (sole control-plane),
-      the bastion, or a GPU host.
+      Follow the `canary` branch as comin's testing branch. Never on aws
+      (sole control-plane), the bastion, or a host with the NVIDIA driver (a
+      switch leaves its userspace and loaded module apart until a reboot).
+      Set on vega since the k3s VMs were retired (2026-12): amd64, no NVIDIA
+      driver, and a k3s node, which the judge needs. Not on worker1: nix
+      crashed there while downloading two of four lock bumps (2026-11-06 and
+      11-23), comin does not retry, and the judge would roll the bump back.
     '';
   };
 
@@ -73,8 +77,8 @@
     # Global, not per host: five of the twelve hosts compile nvidia (bob,
     # encodeur, stella and both arcades), and a per-host list is one
     # more thing to forget when a card moves — the failure labo.gpus exists to
-    # prevent. The canaries could not catch this either: they are k3s VMs with
-    # no GPU and never build that closure.
+    # prevent. The canary cannot catch this either: it has no NVIDIA driver
+    # and never builds that closure.
     #
     # The cost is honest and small: a genuinely hung build now takes up to
     # 3 h to be cancelled instead of 30 min. That is rare, and a host stuck on

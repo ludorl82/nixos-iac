@@ -246,34 +246,6 @@
     };
 
 
-    # worker4 is a libvirt VM on vega (macvtap on vlan10). Plain
-    # x86_64 + disko on the virtio /dev/vda; guest is untagged on VLAN10.
-    nixosConfigurations.worker4 = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      modules = [
-        commonModule
-        disko.nixosModules.disko
-        comin.nixosModules.comin
-        ./modules/comin.nix
-        ./hosts/worker4/disko-config.nix
-        ./hosts/worker4/configuration.nix
-      ];
-    };
-
-    # worker5 is a CPU-only k3s worker VM (4 vCPU / 4 GiB), recreated on
-    # stella on 2026-10-08 and movable between the X11SRA hosts (vm-move).
-    nixosConfigurations.worker5 = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      modules = [
-        commonModule
-        disko.nixosModules.disko
-        comin.nixosModules.comin
-        ./modules/comin.nix
-        ./hosts/worker5/disko-config.nix
-        ./hosts/worker5/configuration.nix
-      ];
-    };
-
     # robin is Bob's phone line: Asterisk alone in a small always-on VM,
     # created on vega on 2026-10-29 (off worker2, the bastion).
     nixosConfigurations.robin = nixpkgs.lib.nixosSystem {
@@ -317,23 +289,8 @@
       ];
     };
 
-    # worker3 is a libvirt VM on bob (macvtap on vlan10), same as worker4.
-    # It was the comin canary (2026-07-30, pre-enrollment snapshot on bob);
-    # the rest of the home fleet followed the same day.
-    nixosConfigurations.worker3 = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      modules = [
-        commonModule
-        disko.nixosModules.disko
-        comin.nixosModules.comin
-        ./modules/comin.nix
-        ./hosts/worker3/disko-config.nix
-        ./hosts/worker3/configuration.nix
-      ];
-    };
-
     # coquille: the console VM on bob (bastion/console split 2026-08-07) —
-    # same libvirt/macvtap shape as worker3, but NOT a k3s agent: it is the
+    # a libvirt/macvtap guest, NOT a k3s agent: it is the
     # interactive admin workspace, moved off the 4 GiB worker2 Pi.
     nixosConfigurations.coquille = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
@@ -481,18 +438,6 @@
         ];
       }).config.system.build.isoImage;
 
-    # Static-IP installer ISO for the worker5 VM (VLAN10 has no DHCP). Booted
-    # from the domain's cdrom, then `nixos-anywhere --flake .#worker5`
-    # installs onto /dev/vda.
-    packages.x86_64-linux.installer-worker5 =
-      (nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        modules = [
-          nixos-images.nixosModules.image-installer
-          ./hosts/worker5/installer.nix
-        ];
-      }).config.system.build.isoImage;
-
     # Static-IP installer ISO for the robin VM (VLAN10 has no DHCP).
     packages.x86_64-linux.installer-robin =
       (nixpkgs.lib.nixosSystem {
@@ -500,25 +445,6 @@
         modules = [
           nixos-images.nixosModules.image-installer
           ./hosts/robin/installer.nix
-        ];
-      }).config.system.build.isoImage;
-
-    # Static-IP installer ISO for the worker4 VM (VLAN10 has no DHCP).
-    packages.x86_64-linux.installer-worker4 =
-      (nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        modules = [
-          nixos-images.nixosModules.image-installer
-          ./hosts/worker4/installer.nix
-        ];
-      }).config.system.build.isoImage;
-
-    packages.x86_64-linux.installer-worker3 =
-      (nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        modules = [
-          nixos-images.nixosModules.image-installer
-          ./hosts/worker3/installer.nix
         ];
       }).config.system.build.isoImage;
 

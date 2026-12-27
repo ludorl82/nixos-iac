@@ -230,15 +230,11 @@ in
   security.sudo.wheelNeedsPassword = false;
   services.openssh.enable = true;
 
-  # libvirt/qemu-kvm host - bob hosts the worker3 NixOS VM (macvtap on
-  # vlan10), same as vega hosts worker4. virt-manager provides
-  # virt-install; OVMF/UEFI firmware ships by default.
+  # libvirt/qemu-kvm host. virt-manager provides virt-install; OVMF/UEFI
+  # firmware ships by default.
   virtualisation.libvirtd.enable = true;
   # On host power-off, gracefully ACPI-shut-down guests and cold-start them on
-  # boot. This is the correct treatment for a k3s worker that could not be
-  # moved away first (labo.vmHost's `evacuate`, since 2026-10-23): clean
-  # shutdown + cold rejoin beats suspend/resume, which strands it with a stale
-  # clock and etcd-lease churn. coquille and win11 are the EXCEPTION: labo.vmHost's
+  # boot. coquille and win11 are the EXCEPTION: labo.vmHost's
   # vm-always-on (below) saves/restores their RAM state so they survive a bob
   # power-cycle unchanged. Its ExecStop runs (ordered before libvirt-guests
   # stops) while they are still up, managedsaves them, so libvirt-guests then
@@ -254,7 +250,6 @@ in
   labo.vmHost = {
     enable = true;
     alwaysOn = [ "coquille" "robin" ];
-    evacuate = [ "worker3" "worker4" "worker5" ];
   };
 
   # No forced console mode: the ast driver uses an EDID (even a forced one)

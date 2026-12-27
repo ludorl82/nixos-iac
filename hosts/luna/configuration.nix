@@ -398,12 +398,11 @@ in
   # win11 lives here only, since 2026-12-26 (Ludo): no autostart, not always
   # on, started from Home Assistant. A host shutdown shuts it down
   # (libvirt-guests). Its QEMU console is on :5903. No movable guest comes here
-  # any more (takesVms, modules/vm-host.nix); the lists below only see off one
+  # any more (takesVms, modules/vm-host.nix); `alwaysOn` below only sees off one
   # that would still be here.
   labo.vmHost = {
     enable = true;
     alwaysOn = [ "coquille" "robin" ];
-    evacuate = [ "worker3" "worker4" "worker5" ];
     vncProxies.win11 = 5903;
   };
 
