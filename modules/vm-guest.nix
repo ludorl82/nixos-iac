@@ -1,4 +1,4 @@
-## The k3s worker VMs (worker3, worker4, worker5): headless guests whose only
+## Headless libvirt guests (robin; the k3s worker VMs until 2026-12): their only
 ## console is the serial port (`virsh console <vm>` on whichever vmHost runs
 ## them — no screen, no VNC).
 ##

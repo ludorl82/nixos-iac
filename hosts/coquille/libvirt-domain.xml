@@ -1,6 +1,5 @@
 <!--
-  Recovery artifact for the coquille console VM on bob, same contract as
-  hosts/worker3/libvirt-domain.xml: domains are created imperatively with
+  Recovery artifact for the coquille console VM on bob: domains are created imperatively with
   virt-install, so nothing about the VM's hardware is otherwise in git.
   Restore with:  virsh define hosts/coquille/libvirt-domain.xml
   Keep this in sync by hand after any `virsh edit`, by dumping the
@@ -26,8 +25,7 @@
   net0 -> parent `vlan10` (tagged VLAN10 on bob), primary, default route.
   net1 -> parent `eno2` (untagged native VLAN50 on bob), address only.
 
-  CPU: host-model (worker4's cleaner shape) rather than worker3's dumped
-  Skylake expansion - same host, same effective CPU.
+  CPU: host-model rather than a dumped Skylake expansion - same host, same effective CPU.
 
   Sizing: 6 vCPU / 16 GiB - the console workspace, freed from the 4 GiB Pi.
   Disk: /var/lib/libvirt/images/coquille.qcow2, 100G sparse, discard=unmap.

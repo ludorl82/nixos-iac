@@ -55,13 +55,13 @@ new_remote() {
 run() { # run <name> <expected rc> <grep1> <grep2>   (uses STUB_* from caller)
   local out rc
   out=$(PATH="$ROOT/bin:$PATH" DRIFT_REMOTE="$ROOT/remote.git" KUMA_PUSH_URL="" \
-        DRIFT_KEY=/dev/null STUB_REVS="$STUB_REVS" STUB_DEFAULT="$STUB_DEFAULT" STUB_OFF="arcade1 arcade2" \
+        DRIFT_KEY=/dev/null STUB_REVS="$STUB_REVS" STUB_DEFAULT="$STUB_DEFAULT" \
         sh "$CHECK" 2>&1); rc=$?
   if [ "$rc" = "$2" ] && grep -q -- "$3" <<<"$out" && grep -q -- "$4" <<<"$out"; then
     say "$1" ok; pass=$((pass+1))
   else
     say "$1" FAIL; printf '        rc=%s (attendu %s)\n' "$rc" "$2"
-    grep -E "^drift|worker3|worker4|drift-revisions" <<<"$out" | sed 's/^/        /'
+    grep -E "^drift|vega|drift-revisions" <<<"$out" | sed 's/^/        /'
     failed=$((failed+1))
   fi
 }
@@ -73,24 +73,24 @@ new_remote
 git -C "$ROOT/seed" checkout -q -b canary; echo lock > "$ROOT/seed/flake.lock"
 git -C "$ROOT/seed" add flake.lock; git -C "$ROOT/seed" commit -qm "lock bump"
 git -C "$ROOT/seed" push -q origin canary 2>/dev/null; C=$(git -C "$ROOT/seed" rev-parse HEAD)
-STUB_REVS="worker3=$C worker4=$C"; STUB_DEFAULT=$M
-run "canari EN AVANCE, canaris dessus -> vert" 0 "(ahead of master)" "worker3: ok (canary)"
+STUB_REVS="vega=$C"; STUB_DEFAULT=$M
+run "canari EN AVANCE, canaris dessus -> vert" 0 "(ahead of master)" "vega: ok (canary)"
 
 # 2. THE BUG: canary BEHIND master, a canary host stuck on that old commit
 new_remote; OLD=$M
 git -C "$ROOT/seed" push -q origin master:canary 2>/dev/null
 echo b >> "$ROOT/seed/f"; git -C "$ROOT/seed" commit -qam "un merge de plus"; git -C "$ROOT/seed" push -q origin master 2>/dev/null
 M=$(git -C "$ROOT/seed" rev-parse HEAD)
-STUB_REVS="worker3=$OLD"; STUB_DEFAULT=$M
-run "canari EN RETARD, canari coince dessus -> STALE" 1 "NOT ahead of master" "worker3: STALE"
+STUB_REVS="vega=$OLD"; STUB_DEFAULT=$M
+run "canari EN RETARD, canari coince dessus -> STALE" 1 "NOT ahead of master" "vega: STALE"
 
 # 3. no canary branch
 new_remote; STUB_REVS=""; STUB_DEFAULT=$M
-run "pas de branche canary -> vert" 0 "no canary in flight" "worker3: ok"
+run "pas de branche canary -> vert" 0 "no canary in flight" "vega: ok"
 
 # 4. canary equal to master
 new_remote; git -C "$ROOT/seed" push -q origin master:canary 2>/dev/null; STUB_REVS=""; STUB_DEFAULT=$M
-run "canary = master -> vert" 0 "no canary in flight" "worker4: ok"
+run "canary = master -> vert" 0 "no canary in flight" "vega: ok"
 
 # 5. the checkout the script lives in is untouched
 if [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository)" = false ] \

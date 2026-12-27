@@ -125,7 +125,7 @@ in
         user = "ludorl82";
         hostname = "automatron.tptpt.in";
       };
-      "worker1 worker2 worker3 worker4" = {
+      "worker1 worker2" = {
         user = "ludorl82";
         hostname = "%h.tptpt.in";
       };

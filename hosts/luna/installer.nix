@@ -10,8 +10,8 @@
 ## worker5 conversion already proved Secure Boot blocks this cold.
 ##
 ## NETWORK, AND WHY IT IS BELT-AND-BRACES: VLAN 10 has no DHCP server, so
-## the VLAN 10 address has to be pinned the way hosts/worker4/installer.nix
-## pins worker4's. But stella's interface *names* are unverified — bob is
+## the VLAN 10 address has to be pinned the way hosts/robin/installer.nix
+## pins robin's. But stella's interface *names* are unverified — bob is
 ## the same board (X11SRA-RF) and uses eno2 with eno1 unused, so eno2 is
 ## the informed guess, not a fact. If the guess is wrong the tagged config
 ## lands on a NIC that isn't the uplink and the installer is unreachable on

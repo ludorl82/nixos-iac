@@ -89,8 +89,8 @@ let
   # nothing else (same shape as stella's arcade-ctl). Supermicro x86 boards go
   # through their BMC (ipmitool, password from kp-get piped via IPMI_PASSWORD —
   # never argv); off is `power soft` (graceful ACPI) so the OS shuts down cleanly
-  # and vm-always-on can save coquille. The two VM k3s workers + coquille go
-  # through virsh on their host. status is normalised to on/off/running for HA.
+  # and vm-always-on can save coquille. The VMs go through virsh on their
+  # host. status is normalised to on/off/running for HA.
   powerCtl = pkgs.writeShellScript "power-ctl" ''
     export PATH=${lib.makeBinPath [ pkgs.ipmitool pkgs.openssh pkgs.wakeonlan pkgs.iputils pkgs.gnugrep pkgs.gawk pkgs.coreutils ]}:/run/current-system/sw/bin:$PATH
     set -- $SSH_ORIGINAL_COMMAND
@@ -120,7 +120,7 @@ let
     case "$action" in
       k3s-on|k3s-off|k3s-status)
         case "$node" in
-          aws|bob|luna|ludotheque|stella|encodeur|vega|eventreur|worker1|worker2|worker3|worker4|worker5) ;;
+          aws|bob|luna|ludotheque|stella|encodeur|vega|eventreur|worker1|worker2) ;;
           *) echo "denied: bad node"; exit 1 ;;
         esac
         K="k3s kubectl"
@@ -197,7 +197,7 @@ let
           *) echo "denied: bad action"; exit 1 ;;
         esac
         exit 0 ;;
-      worker3|worker4|worker5|coquille|win11) ip="" ;;
+      coquille|win11) ip="" ;;
       qnap)      ip="" ;;
       *) echo "denied: bad node"; exit 1 ;;
     esac
@@ -221,9 +221,9 @@ let
         *) echo "denied: bad action"; exit 1 ;;
       esac
     else
-      # The movable guests (vm-move, modules/vm-host.nix): coquille, worker3,
-      # worker4 and worker5, between stella and vega since 2026-12-26 (the four
-      # vmHosts before). win11 stays on luna: on, off, status and where only.
+      # The movable guest (vm-move, modules/vm-host.nix): coquille, between
+      # stella and vega since 2026-12-26 (the four vmHosts
+      # before). win11 stays on luna: on, off, status and where only.
       # Their host is looked up on every call, and two verbs exist for them —
       #   where        : bob | luna | stella | vega | "bob -> vega" while a
       #                  move runs | none
@@ -246,7 +246,7 @@ let
           </dev/null 2>/dev/null
       }
       case "$node" in
-        coquille|win11|worker3|worker4|worker5)
+        coquille|win11)
           host=""
           for h in $VMHOSTS; do
             if on_host "$h" "sudo virsh -c qemu:///system domstate $node | grep -qx running"; then
@@ -261,13 +261,13 @@ let
         *) host=bob ;;
       esac
       case "$node:$action" in
-        coquille:where|win11:where|worker3:where|worker4:where|worker5:where)
+        coquille:where|win11:where)
           for h in $VMHOSTS; do
             t=$(moving_to "$h")
             [ -n "$t" ] && { echo "$h -> $t"; exit 0; }
           done
           echo "''${host:-none}" ;;
-        coquille:move|worker3:move|worker4:move|worker5:move)
+        coquille:move)
           [ -n "$host" ] || { echo "refused: $node runs nowhere"; exit 1; }
           if [ -z "$dest" ]; then
             case "$host" in bob|luna) dest=stella ;;
@@ -416,8 +416,6 @@ in
     ''command="/opt/scripts/process_keepass_parola.py",no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINsDAt0Dkvwty12XQf+DgUqj4dCGETRCSxxcFbDTwSxE keepass-parola-trigger@aws''
     ''command="/usr/local/bin/kp-get \"Homelab Backup Passphrase\"",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINfX0e+zfAhBTQZdpN3Np7/j8ZEY+M4ZAArkXboMMIa9 docker-host-homelab-backup''
     ''command="/usr/local/bin/kp-get \"Homelab Backup Passphrase\"",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHd9O9wmQL3dMnbe3noEx0EnKZZpWirh4DxItd4x9j2E master-homelab-backup''
-    ''command="/usr/local/bin/kp-get \"Homelab Backup Passphrase\"",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFMcuqWU2RwtXugV0ThvtgeCvraS69bkWBZ0jqPOJDQo worker3-homelab-backup''
-    ''command="/usr/local/bin/kp-get \"Homelab Backup Passphrase\"",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILnTexHDA9kjTTMfU/GpOOqcXhDK4K0Swr/WRSUENHjd worker4-homelab-backup''
     ''command="/home/ludorl82/scripts/homelab-backup.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJXO1EHLNVOqwcs1725p/1Jh0JCv7ti0s9ljBVn7VpZq cronicle-backup''
     ''command="/opt/scripts/weekly-updates.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAReCK90IcWJcxzPUAww5V7AP4HpMBgFQijT/fIRoTCf cronicle-weekly-updates''
     ''command="/home/ludorl82/scripts/wan_ip_cloudflare_sync.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC6S8UBJHjX/toMelPlRTa/soXBzI3Bsp18c0SUteE/w cronicle-wan-ip-sync''

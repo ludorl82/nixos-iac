@@ -62,6 +62,9 @@ in
   services.k3s.extraFlags = [ "--node-ip=172.16.10.97" ];
 
   networking.hostName = "vega";
+  # The flake.lock canary, alone since worker3 and worker4 were retired
+  # (modules/comin.nix says why vega and not another host).
+  labo.canary = true;
   # GTX 1650 (TU116, 10de:2188), from luna since 2026-12-27, at 65:00.0. It is
   # there for the screen ONLY (Ludo): this X11SRA has neither a BMC nor onboard
   # video, so without a card there is no POST and no console (kiosque captures
@@ -189,22 +192,19 @@ in
 
   services.openssh.enable = true;
 
-  # libvirt/qemu-kvm host - vega hosts the worker4 NixOS VM (macvtap
-  # on the vlan10 interface), same role it had under Ubuntu. virt-manager
-  # provides the virt-install CLI for defining domains imperatively (virsh
+  # libvirt/qemu-kvm host. virt-manager provides the virt-install CLI for
+  # defining domains imperatively (virsh
   # comes from libvirtd itself; OVMF/UEFI firmware ships by default now).
   virtualisation.libvirtd.enable = true;
-  # On host power-off, gracefully ACPI-shut-down guests (worker4), and cold-start
-  # them on boot. worker4 is a k3s node: a clean shutdown + cold rejoin is
-  # correct — suspend/resume would leave it with a stale clock, dead API-server
-  # watches and etcd-lease churn. Its HA "off" is a `systemctl poweroff` over SSH
+  # On host power-off, gracefully ACPI-shut-down guests, and cold-start
+  # them on boot. vega's HA "off" is a `systemctl poweroff` over SSH
   # (vega has no BMC since its move to an X11SRA), so this hook runs. See the fleet HA power-switch work.
   virtualisation.libvirtd.onShutdown = "shutdown";
   virtualisation.libvirtd.onBoot = "start";
   environment.systemPackages = with pkgs; [ virt-manager ];
-  # vmHost since 2026-10-19 (modules/vm-host.nix): worker4 can leave, and
-  # coquille, robin and the workers can come. alwaysOn follows bob and luna.
-  labo.vmHost = { enable = true; alwaysOn = [ "coquille" "robin" ]; evacuate = [ "worker3" "worker4" "worker5" ]; };
+  # vmHost since 2026-10-19 (modules/vm-host.nix): coquille and robin can
+  # come and go. alwaysOn follows bob and luna.
+  labo.vmHost = { enable = true; alwaysOn = [ "coquille" "robin" ]; };
   ## VM images on the WD SN730 NVMe since 2026-10-23 (#236). The root
   ## Kingston A400 sustained ~35 MiB/s of writes here, and a live migration
   ## into vega was bound by that, not by the 5 G cable to stella (labo

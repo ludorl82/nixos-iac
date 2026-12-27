@@ -61,21 +61,6 @@
       "to": "external:ups-worker2"
     },
     {
-      "from": "host:worker3",
-      "kind": "member-of",
-      "to": "cluster:k3s"
-    },
-    {
-      "from": "host:worker4",
-      "kind": "member-of",
-      "to": "cluster:k3s"
-    },
-    {
-      "from": "host:worker5",
-      "kind": "member-of",
-      "to": "cluster:k3s"
-    },
-    {
       "from": "host:stella",
       "kind": "uses",
       "to": "external:nas"
@@ -328,6 +313,7 @@
         "modules": [
           "bob-livekit-host",
           "caps-ctrl",
+          "comin",
           "decision-retour",
           "direct-link",
           "dual-homed-routing",
@@ -411,65 +397,6 @@
         "via": "ups-master"
       },
       "source": "hosts/worker2/configuration.nix"
-    },
-    {
-      "id": "host:worker3",
-      "kind": "host",
-      "label": "worker3",
-      "layer": "hardware",
-      "meta": {
-        "arch": "x86_64-linux",
-        "class": "vm",
-        "k3sRole": "agent",
-        "modules": [
-          "comin",
-          "dual-homed-routing",
-          "k3s-agent",
-          "private-ca",
-          "vm-guest"
-        ],
-        "networks": []
-      },
-      "source": "hosts/worker3/configuration.nix"
-    },
-    {
-      "id": "host:worker4",
-      "kind": "host",
-      "label": "worker4",
-      "layer": "hardware",
-      "meta": {
-        "arch": "x86_64-linux",
-        "class": "vm",
-        "k3sRole": "agent",
-        "modules": [
-          "comin",
-          "dual-homed-routing",
-          "k3s-agent",
-          "private-ca",
-          "vm-guest"
-        ],
-        "networks": []
-      },
-      "source": "hosts/worker4/configuration.nix"
-    },
-    {
-      "id": "host:worker5",
-      "kind": "host",
-      "label": "worker5",
-      "layer": "hardware",
-      "meta": {
-        "arch": "x86_64-linux",
-        "class": "vm",
-        "k3sRole": "agent",
-        "modules": [
-          "k3s-agent",
-          "private-ca",
-          "vm-guest",
-          "vm-host"
-        ],
-        "networks": []
-      },
-      "source": "hosts/worker5/configuration.nix"
     },
     {
       "id": "external:nas",

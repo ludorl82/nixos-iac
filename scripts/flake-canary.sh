@@ -5,10 +5,10 @@
 # scripts/weekly-iac-updates.sh routes to this one after 18:00).
 #
 # The canary is the `canary` branch: master plus this week's flake.lock bump
-# (scripts/update-flake-lock.sh). worker3 and worker4 follow it as comin's
-# testing branch and switch to it on their own. This script is the judge:
+# (scripts/update-flake-lock.sh). vega (labo.canary) follows it as comin's
+# testing branch and switches to it on its own. This script is the judge:
 #
-#   PROMOTE  when both canaries report the canary commit as their running
+#   PROMOTE  when every canary reports the canary commit as its running
 #            configurationRevision, are `running`, are Ready in k3s, the
 #            LOCK is at least SOAK old (author date: a rebase replays the same
 #            lock, so it does not restart the soak), and the PR's eval check
@@ -29,8 +29,7 @@
 #            the branch instead; next Sunday's bump starts fresh.
 #   WAIT     otherwise, saying why.
 #
-# Deliberately not consulted: Kuma. Monitors 71/72 are the same SSH port this
-# script already talks to, and a promotion should not hinge on a cache.
+# Deliberately not consulted: Kuma. A promotion should not hinge on a cache.
 #
 # Exit 0 = judged (any verdict). Non-zero = the judge itself is broken.
 set -uo pipefail
@@ -44,7 +43,7 @@ export PATH="${FLAKE_CANARY_PATH_PREFIX:+$FLAKE_CANARY_PATH_PREFIX:}/usr/local/b
 
 REPO=ludorl82/nixos-iac
 BRANCH=canary
-CANARIES="${CANARIES:-worker3 worker4}"
+CANARIES="${CANARIES:-vega}"
 BASTION="${BASTION:-worker2}"           # every fleet SSH hop goes through the bastion
 SOAK="${SOAK:-86400}"                   # 24 h
 DEPLOY_GRACE="${DEPLOY_GRACE:-7200}"    # 2 h for comin to build + switch
