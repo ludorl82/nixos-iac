@@ -268,9 +268,9 @@ in
   #
   # ALL THREE GO TO THE CHAT SERVER since 2026-09-15 (Ollama; llama-server since 2026-12-1x):
   #
-  #   0000:65:00.0  GPU-20fad635-d913-60f3-86e0-91f2f64f7536  (17:00.0 until 2026-12-27)
-  #   0000:b3:00.0  GPU-e6806286-fe9e-40fa-2439-7055218afde5  (M.2 adapter, x4)
-  #   0000:b5:00.0  GPU-36aacd7e-8aea-2eec-fe9b-17fc2f6be1a0  (b4:00.0 until 2026-12-18)
+  #   0000:17:00.0  GPU-e6806286-fe9e-40fa-2439-7055218afde5  (on a riser; b3:00.0 until 2026-12-28)
+  #   0000:65:00.0  GPU-36aacd7e-8aea-2eec-fe9b-17fc2f6be1a0  (b5:00.0 until 2026-12-28)
+  #   0000:b3:00.0  GPU-20fad635-d913-60f3-86e0-91f2f64f7536  (M.2 adapter, x4; 65:00.0 until 2026-12-28)
   #
   # The history is worth three lines because the shape flipped twice. 17:00.0
   # arrived from stella on 2026-09-11. On the 12th it was reserved for the
@@ -295,8 +295,8 @@ in
   # not agree: line 1 and line 5 said "2x RTX 3060", line 205 said "3x RTX 3060
   # since 2026-09-11", line 270 said "the two 3060s".
   #
-  # They are not three of the same part — 65:00.0 and b3:00.0 report 10de:2503,
-  # b5:00.0 reports 10de:2504, the Lite Hash Rate variant. Same name, same 12
+  # They are not three of the same part — 17:00.0 and b3:00.0 report 10de:2503,
+  # 65:00.0 reports 10de:2504, the Lite Hash Rate variant. Same name, same 12
   # Go, different silicon binning. Nothing here depends on the difference
   # today; the `id` keeps it on record (guessing "a 3060 is a 3060" is exactly
   # the mistake hosts/stella/configuration.nix documents having made with the
@@ -313,10 +313,13 @@ in
   # git history has it). The third 3060 stands on an M.2 -> PCIe adapter in the
   # free CPU M.2 slot (b3:00.0, x4). The adapter has its own SATA power; it must
   # not borrow the CPU cooler's, whose pump then stops and the CPU idles at 80 C.
+  #
+  # On 2026-12-28 the three changed places, to make room for a fourth 3060: the
+  # table above has where each one is. b5:00.0 is empty.
   labo.gpus = [
-    { slot = "65:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
+    { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
+    { slot = "65:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b3:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
-    { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
 
   # The board does not know the cards are hot: it left the case fans at 1400-2300
@@ -388,8 +391,8 @@ in
   # and again at 261k with a 3840x2160 picture: 1,043 MiB free at the lowest.
   # Both fit; f16 is the better cache and still leaves about 1 GB per card.
   # CUDA_VISIBLE_DEVICES names the three 3060s by UUID, whatever their slots.
-  # To update when one of the three is replaced. CUDA_DEVICE_ORDER=PCI_BUS_ID makes the -ts order
-  # the PCI order (65:00 / b3:00 / b5:00).
+  # To update when one of the three is replaced. The -ts order is the order of
+  # that list, not the PCI order: b3:00 / 17:00 / 65:00 since 2026-12-28.
   #
   # One slot: a second caller waits for the first to finish. LiteLLM gives qwen4
   # 60 s before it sends Home Assistant and the site's chat to their relief
@@ -423,8 +426,8 @@ in
   # 282 tok/s (30 min for 500k) and decodes at 37 — not worth it.
   #
   # The flags, and why:
-  #   -ts 13,14,14   65:00 / b3:00 / b5:00 (PCI order), one unit per layer, the
-  #                  output counts as one. Card 65:00 takes one less: it also
+  #   -ts 13,14,14   b3:00 / 17:00 / 65:00 (CUDA_VISIBLE_DEVICES order), one unit per layer, the
+  #                  output counts as one. Card b3:00 takes one less: it also
   #                  holds the projector
   #   -ctk/-ctv f16  see the table above; q8_0 would free about 700 MiB a card
   #   -ot per_layer_token_embd=CPU
