@@ -17,6 +17,8 @@
 # deploy is `nixos-rebuild switch --rollback` (or the boot menu) away — except
 # on a host that lost SSH, which is why enrollment goes canary-first and aws
 # (sole k3s control-plane; recovery = EC2 serial console) enrolls last.
+# aws left on 2026-12-27: 4 GB does not carry k3s and an evaluation. It is
+# built on vega and pushed instead (scripts/deploy-aws.sh).
 #
 # CANARY (2026-09-16, "nobody merges"). Hosts with `labo.canary = true` also
 # follow the `canary` branch as comin's testing branch. The weekly flake.lock

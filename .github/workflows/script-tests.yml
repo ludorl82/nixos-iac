@@ -41,6 +41,7 @@ jobs:
           - pin-private-test.sh
           - topology-current-test.sh
           - pin-file-private-test.sh
+          - deploy-aws-test.sh
           - bob-suggestions-digest-test.sh
           - qwen4-warm-render-test.sh
           - run-from-master-test.sh
