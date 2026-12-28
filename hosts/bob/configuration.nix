@@ -319,6 +319,21 @@ in
     { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
 
+  # The board does not know the cards are hot: it left the case fans at 1400-2300
+  # rpm out of 5300 while the 3060 on the M.2 adapter slowed down at 87 C
+  # (2026-12-28). The hottest card drives them instead; no cap on the cards.
+  systemd.services.gpu-case-fans = {
+    description = "Case fans at 100 % while a graphics card is hot";
+    wantedBy = [ "multi-user.target" ];
+    environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-case-fans.py}";
+      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-case-fans.py} release";
+      Restart = "always";
+      RestartSec = 5;
+    };
+  };
+
   nixpkgs.config.allowUnfree = true;
   hardware.graphics.enable = true;
   services.xserver.videoDrivers = [ "nvidia" ];
