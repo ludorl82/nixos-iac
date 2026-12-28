@@ -42,7 +42,8 @@ g clone -q "$ROOT/private.git" "$ROOT/priv" 2>/dev/null
 run() {
   OUT=$(PIN_PUBLIC_REMOTE="$ROOT/public.git" PIN_PRIVATE_REMOTE="$ROOT/private.git" \
         PIN_WORK="$ROOT/work" PIN_MIRROR="$ROOT/mirror.git" PIN_LOCK_CMD="$ROOT/lock.sh" \
-        PIN_JOB_DIR="$ROOT/jobs" PIN_TEST_FAIL="$ROOT/fail" PIN_FILE_REPOS="" bash "$SCRIPTS/pin-private.sh" 2>&1); RC=$?
+        PIN_JOB_DIR="$ROOT/jobs" PIN_TEST_FAIL="$ROOT/fail" PIN_FILE_REPOS="" DEPLOY_AWS_STATE="$ROOT/deploy" \
+        PIN_DEPLOY_CMD="${DEPLOY_CMD:-}" bash "$SCRIPTS/pin-private.sh" 2>&1); RC=$?
 }
 priv() { g -C "$ROOT/private.git" rev-parse -q --verify "$1" 2>/dev/null; }
 pin_of() { g -C "$ROOT/private.git" show "$1:flake.lock" | python3 -c 'import json,sys; print(json.load(sys.stdin)["nodes"]["public"]["locked"]["rev"])'; }
@@ -103,6 +104,23 @@ P6=$(pubc six); g -C "$ROOT/pub" push -q origin master
 touch "$ROOT/fail"; run; is "nix failing is broken" "$RC" 1
 is "and nothing is written" "$(count master)" "$n"
 rm "$ROOT/fail"; run; is "it catches up at the next run" "$(pin_of master)" "$P6"
+
+say "aws is deployed from here"
+cat > "$ROOT/deploy.sh" <<'STUB'
+#!/usr/bin/env bash
+echo started >> "$ROOT_T/deploys"
+STUB
+chmod +x "$ROOT/deploy.sh"; export ROOT_T="$ROOT"; mkdir -p "$ROOT/deploy"; DEPLOY_CMD="$ROOT/deploy.sh"
+deploys() { sleep 0.5; wc -l < "$ROOT/deploys" 2>/dev/null || echo 0; }
+run; is "started when nothing is recorded" "$(deploys)" 1; is "and the pin is green" "$RC" 0
+echo "ok $P6 $(date +%s)" > "$ROOT/deploy/last"
+run; is "not started once aws is there" "$(deploys)" 1; has "says so" "aws at ${P6:0:8}"
+echo "failed $P6 $(date +%s)" > "$ROOT/deploy/last"
+run; is "a fresh failure is red" "$RC" 1; is "and not retried at once" "$(deploys)" 1
+echo "failed $P6 $(($(date +%s) - 4000))" > "$ROOT/deploy/last"
+run; is "an old failure is retried" "$(deploys)" 2; is "still red" "$RC" 1
+P7=$(pubc seven); g -C "$ROOT/pub" push -q origin master
+run; is "a new commit is started at once" "$(deploys)" 3; is "and green again" "$RC" 0
 
 printf '\n%d passed, %d failed\n' "$pass" "$failed"
 [ "$failed" = 0 ]

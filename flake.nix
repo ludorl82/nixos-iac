@@ -193,7 +193,10 @@
     # Enrolled in comin LAST (2026-07-30, its own commit, etcd snapshot
     # pre-comin-20260730 taken first): it is the sole control-plane, so a bad
     # unattended deploy here takes the host that would have fixed it.
-    # Recovery: EC2 serial console + boot the previous generation. It also
+    # Recovery: EC2 serial console + boot the previous generation.
+    # OUT of comin since 2026-12-27: evaluating the flake froze it twice. The
+    # module stays imported (it declares labo.cominOperation) but is disabled
+    # in hosts/aws; scripts/deploy-aws.sh builds on vega and pushes. It also
     # gets build-limits.nix — on a 4 GB t3a.medium carrying etcd, a build
     # must lose to the control plane, never the reverse.
     nixosConfigurations.aws = nixpkgs.lib.nixosSystem {

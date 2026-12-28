@@ -237,21 +237,16 @@ in
   #
   #   - zram, as on the 4 GB Pis (hosts/worker1): idle pages get compressed
   #     instead of the running binaries being dropped.
-  #   - a ceiling on comin. The build-limits module caps nix-daemon, i.e. the
-  #     BUILDS; the evaluation runs inside comin.service, which had no limit.
-  #     comin peaked at 742 MB here while k3s peaked at 2.3 GB (12-27). Past
-  #     the ceiling the evaluation dies and the deploy is missed, not the
-  #     control plane. OOMPolicy=continue: comin itself survives its child.
+  #   - no evaluation and no build here at all, since the same day: the system
+  #     is built on vega and pushed by scripts/deploy-aws.sh, which the pin job
+  #     starts. comin stays off, and max-jobs 0 makes a local build refuse to
+  #     start (in an emergency: `--option max-jobs 1`).
   zramSwap = {
     enable = true;
     memoryPercent = 50;
   };
-  systemd.services.comin.serviceConfig = {
-    MemoryHigh = "1300M";
-    MemoryMax = "1600M";
-    OOMScoreAdjust = 500;
-    OOMPolicy = "continue";
-  };
+  services.comin.enable = lib.mkForce false;
+  nix.settings.max-jobs = lib.mkForce 0;
 
   # IPv4 forwarding: this box is the WireGuard hub and routes pod traffic.
   # Until 2026-12-27 the only thing declaring it was the docker module, as a

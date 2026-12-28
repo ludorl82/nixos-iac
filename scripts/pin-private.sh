@@ -27,7 +27,8 @@
 # bastion over ssh, with only flake.nix and flake.lock copied there.
 #
 # It also runs pin-file-private.sh, the same job for aws-iac-private and
-# cloudflare-iac-private.
+# cloudflare-iac-private, and starts deploy-aws.sh when aws is not at the
+# pinned commit: that host has no comin and builds nothing itself.
 #
 # Exit codes: 0 = in step (pinned, or nothing to do), 1 = broken.
 set -euo pipefail
@@ -39,6 +40,7 @@ WORK="${PIN_WORK:-$HOME/.iac-updates/nixos-iac-private}"     # dedicated clone
 MIRROR="${PIN_MIRROR:-$HOME/.iac-updates/nixos-iac-public.git}"
 NIX_HOST="${PIN_NIX_HOST:-worker2.tptpt.in}"
 INPUT=public
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # before any cd
 
 log() { echo "pin-private: $*"; }
 broken() { echo "BROKEN: $*"; exit 1; }
@@ -144,5 +146,30 @@ elif [ "$priv_canary" != "$priv_master" ]; then   # also when the branch is miss
   log "no canary in flight; private canary reset to master"
 else
   log "no canary in flight"
+fi
+
+# --- aws, which does not follow by itself ---------------------------------------
+# deploy-aws.sh builds elsewhere and pushes. Detached, in its own job (own log,
+# own lock): a long build must not hold back the next pin. Its verdict is read
+# at the following runs; a commit that failed is tried again after an hour, and
+# this job stays red meanwhile, because nothing else would say it.
+DEPLOY="${PIN_DEPLOY_CMD-$HERE/job-runner.sh deploy-aws.sh}"
+if [ -n "$DEPLOY" ]; then
+  read -r d_state d_rev d_at < "${DEPLOY_AWS_STATE:-$HOME/.local/state/deploy-aws}/last" 2>/dev/null || true
+  start=yes
+  if [ "${d_rev:-}" = "$pub_master" ]; then
+    if [ "$d_state" = ok ]; then
+      start=no; log "aws at ${pub_master:0:8}"
+    else
+      echo "BROKEN: aws was not deployed at ${pub_master:0:8} (log: ~/.local/state/jobs/deploy-aws)"; file_rc=1
+      [ $(($(date +%s) - ${d_at:-0})) -ge 3600 ] || start=no
+    fi
+  fi
+  if [ $start = yes ]; then
+    log "starting the aws deploy at ${pub_master:0:8}"
+    # 8 and 9 are the locks of this script and of its runner: not to be inherited.
+    # shellcheck disable=SC2086
+    setsid $DEPLOY < /dev/null > /dev/null 2>&1 8>&- 9>&- &
+  fi
 fi
 exit $file_rc
