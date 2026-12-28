@@ -91,6 +91,9 @@
           # Importe partout comme labo-gpus, INERTE tant qu'un hote ne pose
           # pas labo.dualHomed.enable (modules/dual-homed-routing.nix).
           ./modules/dual-homed-routing.nix
+          # kp-get's library, whose tests break with a newer pyotp; goes away
+          # once nixpkgs carries the fix (modules/pykeepass-tests.nix).
+          ./modules/pykeepass-tests.nix
         ];
         system.configurationRevision = rev;
         # ludorl82's user manager stays up (2026-10-25). Without lingering,
