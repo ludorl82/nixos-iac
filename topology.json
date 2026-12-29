@@ -316,7 +316,9 @@
           "decision-retour",
           "direct-link",
           "dual-homed-routing",
+          "frigate-host",
           "k3s-agent",
+          "nvidia-driver",
           "private-ca",
           "ups-client",
           "vm-host"
