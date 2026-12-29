@@ -1,12 +1,10 @@
 ## NixOS config for stella — Supermicro X11SRA-RF, same board as bob.
 ## Converted from Windows 11 + Hyper-V (see labo/history.md).
 ##
-## NO CARD since 2026-12-29: what follows about the cards is how the arcades
-## ran before, and will again with new ones.
-##
 ## ROLE: gaming host, libvirt vmHost and k3s node, with NO card of its own
-## (2026-12-27). Two RTX 3050 8 GB (GA106) go to the two arcade guests through
-## vfio: b4:00.0 -> arcade1, 65:00.0 -> arcade2. 17:00 is empty.
+## (2026-12-27). Two RTX 3060 12 GB (GA106) go to the two arcade guests through
+## vfio: b4:00.0 -> arcade1, 65:00.0 -> arcade2. 17:00 is empty. They replaced
+## two RTX 3050 8 GB on 2026-12-29.
 ##
 ## The arcades are ALWAYS ON: they are k3s GPU nodes, their guest side,
 ## that carry the voice and the transcription. "Game mode" no longer starts a
@@ -100,11 +98,11 @@ in
   # here guessed 2504 for the 3060 when it was really 2503, and the 3050 was
   # documented at 17:00.0 long after it had actually moved to b4:00.0.
   #
-  # Read on 2026-12-27 (lspci -nn, /sys/kernel/iommu_groups):
+  # Read on 2026-12-29 (lspci -nnk):
   #   0000:03:00.0  1a03:2000  ASPEED onboard VGA    -> THIS HOST [ast]
-  #   0000:65:00.0  10de:2507  RTX 3050 8 GB (EVGA)  -> arcade2   [vfio]
+  #   0000:65:00.0  10de:2504  RTX 3060 12 GB (LHR)  -> arcade2   [vfio]
   #   0000:65:00.1  10de:228e  its HDMI audio        (group 5 with .0, alone)
-  #   0000:b4:00.0  10de:2507  RTX 3050 8 GB (Zotac) -> arcade1   [vfio]
+  #   0000:b4:00.0  10de:2503  RTX 3060 12 GB        -> arcade1   [vfio]
   #   0000:b4:00.1  10de:228e  its HDMI audio        (group 3 with .0, alone)
   #
   # HISTORY. Everything down to the next list of slots describes layouts that
@@ -173,7 +171,7 @@ in
   #
   # Until 2026-12-27 vfio-pci.ids bound EIGHT functions at initrd time, the two
   # Turing guest cards and their audio, USB and UCSI functions. Four now: the
-  # two 3050s and their audio. vfio_pci is in boot.initrd.kernelModules below,
+  # guests' cards and their audio. vfio_pci is in boot.initrd.kernelModules below,
   # so nothing on the host ever touches them.
   #
   # console=tty0 lands on the onboard ASPEED VGA since 2026-10-06: the local
@@ -185,20 +183,26 @@ in
   # serial console renders fully over SOL, so `ipmitool ... sol activate`
   # gives a real login even if the BMC's web UI is down. NixOS auto-starts
   # serial-getty@ttyS1 from this param.
-  # No NVIDIA card since 2026-12-29: both RTX 3050 8 GB were pulled, and the
-  # arcades stay off until other cards are bought. The onboard ASPEED is not
-  # listed (`drift-ctl gpus` counts NVIDIA and AMD cards only). vfio-pci.ids
-  # below still names the 3050s: harmless without them, and it takes a 3050
-  # that comes back. New cards: declare them here, put their ids in
-  # vfio-pci.ids and their slots in the arcades' libvirt-domain.xml.
+  # The NVIDIA cards this box physically holds: two RTX 3060 12 GB (GA106),
+  # both for the guests, each with two functions (GPU and HDMI audio). Not the
+  # same ids: 65:00.0 is the Lite Hash Rate variant. Slots: b4:00.0 -> arcade1,
+  # 65:00.0 -> arcade2 (the guests' libvirt-domain.xml address the SLOT). The
+  # onboard ASPEED is deliberately not listed: `drift-ctl gpus` counts NVIDIA
+  # and AMD cards only.
+  #
+  # `passthrough` is the gate: modules/labo-gpus.nix asserts that such a card
+  # has both its ids in boot.kernelParams.
   #
   # console=tty0 lands on the onboard ASPEED VGA; console=ttyS1 is the second
   # way in (`ipmitool ... sol activate`).
-  labo.gpus = [ ];
+  labo.gpus = [
+    { slot = "b4:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; passthrough = true; }
+    { slot = "65:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; passthrough = true; }
+  ];
 
   boot.kernelParams = [
     "intel_iommu=on" "iommu=pt"
-    "vfio-pci.ids=10de:2507,10de:228e"
+    "vfio-pci.ids=10de:2503,10de:2504,10de:228e"
     "console=tty0" "console=ttyS1,115200n8"
   ];
 
@@ -320,6 +324,28 @@ in
       RestartSec = 30;
     };
     unitConfig.StartLimitIntervalSec = 0;
+  };
+
+  # The benches, the voice and the transcription heat the cards without game
+  # mode, and Optimal leaves the one fan the board sees at 300 rpm. So luna
+  # reads the temperatures in the guests, and goes to full speed while a card is
+  # hot (2026-12-29); then `--fans` sets what game mode asks for.
+  systemd.services.gpu-case-fans = {
+    description = "Case fans at 100 % while a card of the arcades is hot";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "libvirtd.service" "k3s.service" ];
+    environment = {
+      IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
+      VIRSH = "${pkgs.libvirt}/bin/virsh";
+      GUESTS = "arcade1 arcade2";
+      RESTORE = "${arcadeCtl} --fans";
+    };
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${../../modules/gpu-case-fans.py}";
+      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${../../modules/gpu-case-fans.py} release";
+      Restart = "always";
+      RestartSec = 5;
+    };
   };
 
   # The arcades are always on. Declared here rather than left to a `virsh

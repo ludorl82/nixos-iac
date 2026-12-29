@@ -7,7 +7,7 @@
 
   KEY CHOICES:
     - q35 + OVMF/UEFI: the sane machine type for PCIe GPU passthrough.
-    - <hostdev> x2, managed='yes': the RTX 3050 8 GB (GA106) at 0000:b4:00.0
+    - <hostdev> x2, managed='yes': the RTX 3060 12 GB (GA106) at 0000:b4:00.0
       and its HDMI audio. luna binds both to vfio-pci by id. No explicit guest
       addresses: libvirt puts each on its own pcie-root-port, fine for Linux.
     - cpu host-passthrough: gaming wants the real CPU exposed.
@@ -98,7 +98,7 @@
     <controller type='sata' index='0'/>
     <controller type='virtio-serial' index='0'/>
 
-    <!-- The passed-through RTX 3050 8 GB (GA106, 10de:2507): the GPU and its
+    <!-- The passed-through RTX 3060 12 GB (GA106, 10de:2503): the GPU and its
          HDMI audio, the two functions of its IOMMU group. An address is a SLOT,
          not a card (see hosts/luna/configuration.nix). -->
     <hostdev mode='subsystem' type='pci' managed='yes'>

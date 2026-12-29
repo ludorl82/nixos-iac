@@ -1,5 +1,5 @@
 ## arcade1: the first gaming VM — a NixOS libvirt guest on `luna` with the RTX
-## 3050 8 GB (GA106) at the host's b4:00.0 passed through (luna binds it to
+## 3060 12 GB (GA106) at the host's b4:00.0 passed through (luna binds it to
 ## vfio-pci; see hosts/luna/configuration.nix). NixOS, not Windows, by request:
 ## Civ 7 runs under Steam Play/Proton, and the VM is a full fleet member
 ## (comin, disko, private-ca) instead of a hand-managed Windows box.
@@ -26,10 +26,7 @@
     ../../modules/arcade-node.nix
   ];
 
-  # Gaming guest AND k3s GPU node: always on, except that it has had no card
-  # since 2026-12-29 and stays off. onDemand keeps the drift check from failing
-  # on its silence; remove it when the arcade gets a card again.
-  labo.onDemand = true;
+  # Gaming guest AND k3s GPU node: always on.
   services.k3s.extraFlags = [ "--node-ip=172.16.10.141" ];
 
   # UEFI guest (OVMF in libvirt-domain.xml). systemd-boot is fine here — a VM's
@@ -114,7 +111,7 @@
   services.qemuGuest.enable = true;
 
   # --- The passed-through GPU + nvidia proprietary driver -------------------
-  # An RTX 3050 8 GB (GA106) since 2026-12-27. The driver BRANCH follows the
+  # An RTX 3060 12 GB (GA106) since 2026-12-29. The driver BRANCH follows the
   # CARD, never the guest or the slot: a pre-Turing card here would need
   # `legacy_580`, or the games silently fall back to llvmpipe.
   # The desktop itself does NOT run on the card: modern desktops are

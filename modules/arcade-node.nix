@@ -1,5 +1,5 @@
 ## The arcades as k3s GPU nodes (2026-12-27). Always on, they carry the voice
-## and the transcription (k3s-iac voix/) on their RTX 3050 8 GB; game mode
+## and the transcription (k3s-iac voix/) on their RTX 3060 12 GB; game mode
 ## taints the node jeu=actif:NoExecute, which evicts those pods
 ## (scripts/arcade-ctl.sh, run on luna).
 ##

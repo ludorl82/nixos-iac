@@ -271,6 +271,7 @@ in
   #   0000:17:00.0  GPU-e6806286-fe9e-40fa-2439-7055218afde5  (on a riser; b3:00.0 until 2026-12-28)
   #   0000:65:00.0  GPU-36aacd7e-8aea-2eec-fe9b-17fc2f6be1a0  (b5:00.0 until 2026-12-28)
   #   0000:b3:00.0  GPU-20fad635-d913-60f3-86e0-91f2f64f7536  (M.2 adapter, x4; 65:00.0 until 2026-12-28)
+  #   0000:b5:00.0  GPU-67e9a9a7-3a22-6fbf-cbc0-50c3825e56d5  (x8; new on 2026-12-29, not used by qwen4 yet)
   #
   # The history is worth three lines because the shape flipped twice. 17:00.0
   # arrived from stella on 2026-09-11. On the 12th it was reserved for the
@@ -296,7 +297,7 @@ in
   # since 2026-09-11", line 270 said "the two 3060s".
   #
   # They are not three of the same part — 17:00.0 and b3:00.0 report 10de:2503,
-  # 65:00.0 reports 10de:2504, the Lite Hash Rate variant. Same name, same 12
+  # 65:00.0 (and b5:00.0 since 2026-12-29) reports 10de:2504, the Lite Hash Rate variant. Same name, same 12
   # Go, different silicon binning. Nothing here depends on the difference
   # today; the `id` keeps it on record (guessing "a 3060 is a 3060" is exactly
   # the mistake hosts/stella/configuration.nix documents having made with the
@@ -305,7 +306,7 @@ in
   # join on slot and id, never on the name, and re-flashing the card to look
   # like the others was ruled out (a bricked card for a cosmetic gain).
   #
-  # No passthrough on this host: all three are driven by the host for llama-server.
+  # No passthrough on this host: the host drives them all, three for llama-server.
   #
   # From 2026-12-18 to 2026-12-27 a fourth card, an RTX 3050, shared the chat
   # model. It is gone (to be sold), and the 3060 of 17:00.0 moved to 65:00.0,
@@ -315,11 +316,12 @@ in
   # not borrow the CPU cooler's, whose pump then stops and the CPU idles at 80 C.
   #
   # On 2026-12-28 the three changed places, to make room for a fourth 3060: the
-  # table above has where each one is. b5:00.0 is empty.
+  # table above has where each one is. The fourth came on 2026-12-29, in b5:00.0.
   labo.gpus = [
     { slot = "17:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "65:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
     { slot = "b3:00.0"; id = "10de:2503"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
+    { slot = "b5:00.0"; id = "10de:2504"; audioId = "10de:228e"; model = "RTX 3060"; die = "GA106"; vram = "12 Go"; }
   ];
 
   # The board does not know the cards are hot: it left the case fans at 1400-2300
@@ -330,8 +332,8 @@ in
     wantedBy = [ "multi-user.target" ];
     environment.IPMITOOL = "${pkgs.ipmitool}/bin/ipmitool";
     serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${./gpu-case-fans.py}";
-      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${./gpu-case-fans.py} release";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${../../modules/gpu-case-fans.py}";
+      ExecStopPost = "${pkgs.python3}/bin/python3 -I ${../../modules/gpu-case-fans.py} release";
       Restart = "always";
       RestartSec = 5;
     };
