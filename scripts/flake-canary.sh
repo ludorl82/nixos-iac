@@ -5,7 +5,7 @@
 # scripts/weekly-iac-updates.sh routes to this one after 18:00).
 #
 # The canary is the `canary` branch: master plus this week's flake.lock bump
-# (scripts/update-flake-lock.sh). vega (labo.canary) follows it as comin's
+# (scripts/update-flake-lock.sh). luna (labo.canary) follows it as comin's
 # testing branch and switches to it on its own. This script is the judge:
 #
 #   PROMOTE  when every canary reports the canary commit as its running
@@ -43,7 +43,7 @@ export PATH="${FLAKE_CANARY_PATH_PREFIX:+$FLAKE_CANARY_PATH_PREFIX:}/usr/local/b
 
 REPO=ludorl82/nixos-iac
 BRANCH=canary
-CANARIES="${CANARIES:-vega}"
+CANARIES="${CANARIES:-luna}"
 BASTION="${BASTION:-worker2}"           # every fleet SSH hop goes through the bastion
 SOAK="${SOAK:-86400}"                   # 24 h
 DEPLOY_GRACE="${DEPLOY_GRACE:-7200}"    # 2 h for comin to build + switch

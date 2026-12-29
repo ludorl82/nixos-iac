@@ -8,7 +8,7 @@
 # temp dir there, `nix flake update`, copy the lock back.
 #
 # Since 2026-09-16 nobody merges this. The bump is pushed to `canary`, which
-# the canary host (labo.canary = true: vega) follows as comin's
+# the canary host (labo.canary = true: luna) follows as comin's
 # testing branch and switches to within minutes. A PR canary → master is opened
 # for the eval gate and the paper trail; scripts/flake-canary.sh promotes it
 # (fast-forward master) after a day of healthy soak, or resets the branch on

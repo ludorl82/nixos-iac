@@ -41,8 +41,10 @@
       Follow the `canary` branch as comin's testing branch. Never on aws
       (sole control-plane), the bastion, or a host with the NVIDIA driver (a
       switch leaves its userspace and loaded module apart until a reboot).
-      Set on vega since the k3s VMs were retired (2026-12): amd64, no NVIDIA
-      driver, and a k3s node, which the judge needs. Not on worker1: nix
+      Set on luna since 2026-12-29 (vega before): amd64, no NVIDIA driver on
+      the host (its cards go to the arcades through vfio), and a k3s node,
+      which the judge needs. Powered off, it gets the bump rolled back as
+      unreachable. Not on worker1: nix
       crashed there while downloading two of four lock bumps (2026-11-06 and
       11-23), comin does not retry, and the judge would roll the bump back.
     '';

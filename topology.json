@@ -209,6 +209,7 @@
         "modules": [
           "bob-livekit-host",
           "caps-ctrl",
+          "comin",
           "decision-retour",
           "dual-homed-routing",
           "k3s-agent",
@@ -312,7 +313,6 @@
         "modules": [
           "bob-livekit-host",
           "caps-ctrl",
-          "comin",
           "decision-retour",
           "direct-link",
           "dual-homed-routing",
