@@ -213,7 +213,6 @@
           "dual-homed-routing",
           "k3s-agent",
           "kiosk-capture",
-          "labo-gpus",
           "private-ca",
           "ups-client",
           "vm-host"

@@ -24,7 +24,10 @@ in
     ../../modules/arcade-node.nix
   ];
 
-  # Gaming guest AND k3s GPU node: always on.
+  # Gaming guest AND k3s GPU node: always on, except that it has had no card
+  # since 2026-12-29 and stays off. onDemand keeps the drift check from failing
+  # on its silence; remove it when the arcade gets a card again.
+  labo.onDemand = true;
   services.k3s.extraFlags = [ "--node-ip=172.16.10.142" ];
 
   boot.loader.systemd-boot.enable = true;
