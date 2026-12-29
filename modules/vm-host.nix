@@ -58,11 +58,12 @@ let
     # still says vm-move@stella, it is only a label).
     luna = {
       # Its RAM is for the arcades and win11 (pinned here, off unless Ludo
-      # starts it from Home Assistant) (Ludo, 2026-12-26). Only vega may send
-      # a guest here, for the decision bench that empties it (2026-12-27);
+      # starts it from Home Assistant) (Ludo, 2026-12-26). Only stella may send
+      # a guest here, for the decision bench that empties it (2026-12-29; vega
+      # before, from 2026-12-27);
       # vm-move still refuses one that does not fit.
       takesVms = false;
-      takesFrom = [ "vega" ];
+      takesFrom = [ "stella" ];
       address = "172.16.10.140";
       uplink = "eno2";
       hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRPQ/e93ZBA3H6qSw31MbrnkvcRD9XM5DH2v0sgwEBM";
