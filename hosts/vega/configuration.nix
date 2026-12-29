@@ -62,9 +62,6 @@ in
   services.k3s.extraFlags = [ "--node-ip=172.16.10.97" ];
 
   networking.hostName = "vega";
-  # The flake.lock canary, alone since worker3 and worker4 were retired
-  # (modules/comin.nix says why vega and not another host).
-  labo.canary = true;
   # GTX 1650 (TU116, 10de:2188), from luna since 2026-12-27, at 65:00.0. It is
   # there for the screen ONLY (Ludo): this X11SRA has neither a BMC nor onboard
   # video, so without a card there is no POST and no console (kiosque captures

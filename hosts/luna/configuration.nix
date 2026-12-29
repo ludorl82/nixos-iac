@@ -397,6 +397,10 @@ in
   # (libvirt-guests). Its QEMU console is on :5903. No movable guest comes here
   # any more (takesVms, modules/vm-host.nix); `alwaysOn` below only sees off one
   # that would still be here.
+  # The flake.lock canary since 2026-12-29, after vega, which goes to the NVIDIA
+  # driver (modules/comin.nix says why luna and not another host).
+  labo.canary = true;
+
   labo.vmHost = {
     enable = true;
     alwaysOn = [ "coquille" "robin" ];
