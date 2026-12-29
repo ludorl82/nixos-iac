@@ -37,7 +37,7 @@ in
     ../../modules/k3s-agent.nix
     # Bob's phone line: the bob-livekit pod may run here (SIP from robin).
     ../../modules/bob-livekit-host.nix
-    # The decision bench empties vega at night and may send a guest here: this
+    # The decision bench empties stella at night and may send a guest here: this
     # is its way back.
     ../../modules/decision-retour.nix
     # Replaces the old PowerShell NUT client at C:\Scripts\nut-monitor.ps1.

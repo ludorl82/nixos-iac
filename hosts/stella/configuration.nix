@@ -14,8 +14,49 @@
 ##
 ## systemd-networkd VLAN10 config (proven pattern), static 172.16.10.98.
 { config, lib, pkgs, ... }:
+let
+  # The decision models' bench (k3s-iac banc-modeles/veille_decision.py)
+  # measures on this host's CPU at night (vega's until 2026-12-29, when Frigate
+  # and bge-m3 moved there; luna's before; all three are a Xeon W-2135), and
+  # wants the machine to itself: its RAM for a 30 GB model, its cores for times
+  # that mean something. Its forced-command key can ONLY run this:
+  #   preparer  move every running guest to vega or luna, live
+  #             (vm-evacuate). bob is left out: its RAM is the chat's. It names
+  #             the guests that left (« deplaces: »): the bench brings those
+  #             back when it is done, through modules/decision-retour.nix on
+  #             vega and luna.
+  #   etat      the guests still running here and the free RAM.
+  # A guest that could not move is said, not fatal: the bench runs beside it.
+  # sudo for virsh: the user is not in the libvirtd group here, and a plain
+  # virsh fails on polkit, which would read as « no guest ».
+  decisionCtl = pkgs.writeShellScript "decision-ctl" ''
+    export PATH=/run/wrappers/bin:/run/current-system/sw/bin:$PATH
+    V="sudo -n virsh -c qemu:///system"
+    set -- $SSH_ORIGINAL_COMMAND
+    vms=$($V list --name) || { echo "virsh ne répond pas"; exit 1; }
+    etat() {
+      echo "domaines: $($V list --name | tr '\n' ' ')"
+      echo "memoire_libre_kib: $(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
+    }
+    case "$1" in
+      preparer)
+        fin=$(( $(date +%s) + 1500 ))
+        partis=
+        for vm in $vms; do
+          echo "déplacement de $vm"
+          sudo -n VM_EVAC_ONLY="vega luna" VM_EVAC_DEADLINE="$fin" vm-evacuate "$vm" 2>&1 | tail -n 2 || true
+          $V domstate "$vm" 2>/dev/null | grep -q running || partis="$partis $vm"
+        done
+        echo "deplaces:$partis"
+        etat
+        ;;
+      etat) etat ;;
+      *) echo "usage: preparer | etat"; exit 2 ;;
+    esac
+  '';
+in
 {
-  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-rolling-rack.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ../../modules/decision-retour.nix ];
+  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-rolling-rack.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ];
 
   ## --node-label only takes effect at first registration (the rename makes
   ## this a fresh `stella` node). No taint any more: the dedicated=frigate
@@ -229,6 +270,9 @@
       # also had to push Frigate's data back here during the bob->encodeur
       # migration, which is what finally backfilled this.
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDjgu3YgGJgrzgEfLAqATdAg/NCznP8cB9+62FviUfxO bob-nixos-anywhere"
+      # The model bench's orchestrator (k3s-iac banc-modeles/), the key it
+      # already uses on bob, forced here to decisionCtl above: preparer / etat.
+      ''command="${decisionCtl}",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAl9JPVsemSeUyCLlqBtee29AKfBEpisrLqX5i3DS1sJ banc-modeles@k3s''
     ];
   };
   security.sudo.wheelNeedsPassword = false;
