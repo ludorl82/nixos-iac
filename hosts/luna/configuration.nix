@@ -1,6 +1,9 @@
 ## NixOS config for stella — Supermicro X11SRA-RF, same board as bob.
 ## Converted from Windows 11 + Hyper-V (see labo/history.md).
 ##
+## NO CARD since 2026-12-29: what follows about the cards is how the arcades
+## ran before, and will again with new ones.
+##
 ## ROLE: gaming host, libvirt vmHost and k3s node, with NO card of its own
 ## (2026-12-27). Two RTX 3050 8 GB (GA106) go to the two arcade guests through
 ## vfio: b4:00.0 -> arcade1, 65:00.0 -> arcade2. 17:00 is empty.
@@ -182,22 +185,16 @@ in
   # serial console renders fully over SOL, so `ipmitool ... sol activate`
   # gives a real login even if the BMC's web UI is down. NixOS auto-starts
   # serial-getty@ttyS1 from this param.
-  # The NVIDIA cards this box physically holds: two RTX 3050 8 GB (GA106),
-  # both for the guests. Same ids, so binding by id takes both, which is what
-  # is wanted; each has only two functions (GPU and HDMI audio). Slots: b4:00.0
-  # -> arcade1, 65:00.0 -> arcade2 (the guests' libvirt-domain.xml address the
-  # SLOT). The onboard ASPEED is deliberately not listed: `drift-ctl gpus`
-  # counts NVIDIA and AMD cards only.
-  #
-  # `passthrough` is the gate: modules/labo-gpus.nix asserts that such a card
-  # has both its ids in boot.kernelParams.
+  # No NVIDIA card since 2026-12-29: both RTX 3050 8 GB were pulled, and the
+  # arcades stay off until other cards are bought. The onboard ASPEED is not
+  # listed (`drift-ctl gpus` counts NVIDIA and AMD cards only). vfio-pci.ids
+  # below still names the 3050s: harmless without them, and it takes a 3050
+  # that comes back. New cards: declare them here, put their ids in
+  # vfio-pci.ids and their slots in the arcades' libvirt-domain.xml.
   #
   # console=tty0 lands on the onboard ASPEED VGA; console=ttyS1 is the second
   # way in (`ipmitool ... sol activate`).
-  labo.gpus = [
-    { slot = "b4:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; passthrough = true; }
-    { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; passthrough = true; }
-  ];
+  labo.gpus = [ ];
 
   boot.kernelParams = [
     "intel_iommu=on" "iommu=pt"
