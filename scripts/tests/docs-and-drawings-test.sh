@@ -293,6 +293,7 @@ STUB
 #!/usr/bin/env bash
 [ "${1:-}" = --version ] && { echo 0.0.0-stub; exit 0; }
 for a; do prompt="$a"; done
+echo "session show=${SHOW_LIVE_ARCH:-}" >> "$REAL_HOME/order.log"
 python3 - "$OPENCODE_CONFIG" "$prompt" >> "$REAL_HOME/opencode-calls.log" <<'PY'
 import json, re, sys
 c = json.load(open(sys.argv[1])); m = re.search(r"prompt ([a-z-]+)", sys.argv[2])
@@ -314,6 +315,7 @@ STUB
 
   cat > "$H/.local/bin/npm" <<'STUB'
 #!/usr/bin/env bash
+echo "npm $* show=${SHOW_LIVE_ARCH:-}" >> "${REAL_HOME:-$HOME}/order.log"
 [ "${NPM_MODE:-ok}" = "fail" ] && { echo "npm: build failed"; exit 1; }
 echo "[stub npm $*]"; exit 0
 STUB
@@ -1403,6 +1405,10 @@ if want bd-local; then
   check "the model's closing words are logged" 'B says: \[stub opencode\]'
   grep -q "^arch http://127.0.0.1:$port/v1 bob/qwen4 steps=60 bash=npm --prefix site run build,git -C site diff,git -C site status,ls default-bash=deny web=False snapshot=False raisonnement=none$" "$HOME/opencode-calls.log" \
     && ok "B: bob, qwen4, 60 steps, only its four commands, no web" || { bad "B: bob, qwen4, 60 steps, only its four commands, no web"; cat "$HOME/opencode-calls.log"; }
+  # a session that cannot build finds its mistakes too late (2026-12-30)
+  [ "$(head -2 "$HOME/order.log" | tr '\n' ';')" = "npm ci --silent show=1;session show=1;" ] \
+    && ok "packages installed and SHOW_LIVE_ARCH set before the first session" \
+    || { bad "packages installed and SHOW_LIVE_ARCH set before the first session"; cat "$HOME/order.log"; }
   git -C "$HOME/remotes/labodeludo.dev.git" log -1 --format=%B dev | grep -q 'on bob (local) via OpenCode' \
     && ok "the site commit names OpenCode on bob" || bad "the site commit names OpenCode on bob"
   [ "$RC" = 0 ] && ok "exit 0" || bad "exit 0 (got $RC)"
