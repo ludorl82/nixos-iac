@@ -1894,6 +1894,19 @@ PYSEED
   # its build command carries --prefix; D works inside site/.
   local b_ok=0 b_why=""
   if [ "$RUN_B" = 1 ]; then b_why=$(b_skip_refusal "$scratch" "$run_d"); fi
+  # The sessions may run the site's build to check their own edit. Until
+  # 2026-12-30 it always failed: the packages were installed only for the final
+  # build below ("sharp" was the first one missing). That day B used a table
+  # above its declaration and only the final build saw it. SHOW_LIVE_ARCH,
+  # which B's prompt calls already set, was not either; without it the
+  # inventory page builds without its racks, D's drawing. Measured: 5 s to
+  # install, 11 s and 1 GiB to build, no tracked file touched. The final build
+  # installs again: a session may write under site/, node_modules included.
+  if { [ "$RUN_B" = 1 ] && [ -n "$b_why" ]; } || [ "$run_d" = 1 ]; then
+    export SHOW_LIVE_ARCH=1
+    ( cd "$scratch/site" && npm ci --silent ) >/dev/null 2>&1 \
+      || log "npm ci failed — the sessions run without a build of their own"
+  fi
   if [ "$RUN_B" != 1 ]; then
     :   # not B's run
   elif [ -z "$b_why" ]; then
