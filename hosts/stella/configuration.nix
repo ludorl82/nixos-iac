@@ -1,4 +1,4 @@
-## NixOS config for stella - a k3s GPU node (RTX 3060 Laptop 6 GB) on a Supermicro
+## NixOS config for stella - a k3s node and vmHost, no graphics card, on a Supermicro
 ## X11SRA-RF, BMC 172.16.10.8 (iKVM HTML5, KeePass "X11SRA-RF IPMI (stella)").
 ##
 ## This host was `encodeur` (X9SCM, Frigate's dedicated NVR) until 2026-10-17:
@@ -56,67 +56,23 @@ let
   '';
 in
 {
-  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-rolling-rack.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/frigate-host.nix ../../modules/bob-livekit-host.nix ];
+  imports = [ ./hardware-configuration.nix ../../modules/k3s-agent.nix ../../modules/private-ca.nix ../../modules/ups-rolling-rack.nix ../../modules/caps-ctrl.nix ../../modules/vm-host.nix ../../modules/bob-livekit-host.nix ];
 
-  ## --node-label only takes effect at first registration (the rename makes
-  ## this a fresh `stella` node). No taint any more: the dedicated=frigate
+  ## No gpu=nvidia label since the card left. No taint any more: the dedicated=frigate
   ## taint left with Frigate; svclb-traefik may land here like on any node,
   ## which is fine as long as nothing on the host binds 80/443.
   services.k3s.extraFlags = [
     "--node-ip=172.16.10.98"
-    "--node-label=gpu=nvidia"
   ];
 
-  ## RTX 3060 Laptop 6 GB (GA106M, 10de:2520), back from luna since 2026-12-27,
-  ## driven by the host for k3s (Frigate, bge-m3, the voice in relief), never
-  ## passed through; same slot as the RTX 3050 8 GB it replaces (65:00.0). That
-  ## card froze POST (code 94) under BIOS 2.0a; fine since BIOS 3.2 with slot
-  ## OPROM disabled and Above 4G on.
-  labo.gpus = [
-    { slot = "65:00.0"; id = "10de:2520"; audioId = "10de:228e"; model = "RTX 3060 Laptop"; die = "GA106M"; vram = "6 Go"; }
-  ];
-
-  nixpkgs.config.allowUnfree = true;
-  hardware.graphics.enable = true;
-  services.xserver.videoDrivers = [ "nvidia" ];
-  hardware.nvidia = {
-    package = import ../../modules/nvidia-driver.nix {
-      inherit (config.boot.kernelPackages) nvidiaPackages;
-    };
-    open = false;
-    modesetting.enable = true;
-    nvidiaSettings = false;
-  };
-  hardware.nvidia-container-toolkit.enable = true;
-  ## k3s writes its own containerd config and auto-adds an `nvidia` runtime
-  ## (which is what the Frigate pod's `runtimeClassName: nvidia` selects)
-  ## only if it finds `nvidia-container-runtime` while scanning $PATH at
-  ## startup. On a normal distro that's /usr/bin; on NixOS it's a /nix/store
-  ## path k3s would never look in, so put it on the k3s unit's PATH.
-  ## Two traps here, both cost time:
-  ##   - the runtime binaries are in the toolkit's `tools` OUTPUT; the
-  ##     default output only ships `nvidia-ctk` and detection silently fails.
-  ##     BOTH outputs are needed: the runtime bakes a createContainer hook
-  ##     into the OCI spec and resolves `nvidia-ctk` off its own PATH,
-  ##     falling back to a hardcoded /usr/bin/nvidia-ctk that will never
-  ##     exist here ("error running createContainer hook #0: fork/exec
-  ##     /usr/bin/nvidia-ctk: no such file or directory").
-  ##   - nvidia-container-runtime is a shim that execs a real low-level
-  ##     runtime and looks for `runc`/`crun` on ITS OWN PATH, so runc has to
-  ##     be here too or every container on this node dies with
-  ##     "no runtime binary found from candidate list: [runc crun]".
-  systemd.services.k3s.path = [
-    pkgs.nvidia-container-toolkit.tools
-    pkgs.nvidia-container-toolkit
-    pkgs.runc
-  ];
+  ## No graphics card: the RTX 3060 Laptop left at the turn of the year, once
+  ## Frigate and bge-m3 had their trial on vega. The screen is the BMC's.
+  labo.gpus = [ ];
 
   environment.systemPackages = [ pkgs.pciutils ];
 
-  ## Frigate lived here (as encodeur) until 2026-10-17. Since 2026-10-24 its
-  ## data is on the QNAP and the pod may run on any GPU node, this one
-  ## included: modules/frigate-host.nix (imported above) opens its ports.
-  ## The old frigate-lv on backup-vg was removed on 2026-10-24 (335 GB
+  ## Frigate lived here (as encodeur) until 2026-10-17, and again for two days
+  ## at the end of December 2026. The old frigate-lv on backup-vg was removed on 2026-10-24 (335 GB
   ## free in the VG since).
 
   ## The other LV of the same backup-vg (adopted 2026-09-16): 335 GB ext4,

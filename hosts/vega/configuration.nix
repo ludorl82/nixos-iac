@@ -53,7 +53,23 @@
     nvidiaSettings = false;
   };
   hardware.nvidia-container-toolkit.enable = true;
-  ## Why these three on k3s's PATH: hosts/stella/configuration.nix.
+  ## k3s writes its own containerd config and auto-adds an `nvidia` runtime
+  ## (which is what the Frigate pod's `runtimeClassName: nvidia` selects)
+  ## only if it finds `nvidia-container-runtime` while scanning $PATH at
+  ## startup. On a normal distro that's /usr/bin; on NixOS it's a /nix/store
+  ## path k3s would never look in, so put it on the k3s unit's PATH.
+  ## Two traps here, both cost time:
+  ##   - the runtime binaries are in the toolkit's `tools` OUTPUT; the
+  ##     default output only ships `nvidia-ctk` and detection silently fails.
+  ##     BOTH outputs are needed: the runtime bakes a createContainer hook
+  ##     into the OCI spec and resolves `nvidia-ctk` off its own PATH,
+  ##     falling back to a hardcoded /usr/bin/nvidia-ctk that will never
+  ##     exist here ("error running createContainer hook #0: fork/exec
+  ##     /usr/bin/nvidia-ctk: no such file or directory").
+  ##   - nvidia-container-runtime is a shim that execs a real low-level
+  ##     runtime and looks for `runc`/`crun` on ITS OWN PATH, so runc has to
+  ##     be here too or every container on this node dies with
+  ##     "no runtime binary found from candidate list: [runc crun]".
   systemd.services.k3s.path = [
     pkgs.nvidia-container-toolkit.tools
     pkgs.nvidia-container-toolkit

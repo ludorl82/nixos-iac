@@ -1,7 +1,6 @@
 ## What a node needs to be able to run the Frigate pod (k3s-iac frigate/).
 ## The pod keeps no data on the node (its data is on the QNAP's `frigate`
-## share). Imported on vega, where it runs since 2026-12-29, and on stella, its
-## relief during the trial.
+## share). Imported on vega, where it runs since 2026-12-29.
 ##
 ## Until 2026-10-24 this module also carried Frigate's host side-cars: the
 ## low-res feed (frigate-lowres-feed.service), the recording and low-res
