@@ -29,15 +29,15 @@
   ];
 
   networking.hostName = "vega";
-  # GTX 1650 (TU116, 10de:2188), from luna since 2026-12-27, at 65:00.0. It
+  # EVGA RTX 3050 8 GB (GA106, 10de:2507), at 65:00.0 since 2026-12-31, in
+  # place of the GTX 1650 4 GB that came from luna on 2026-12-27. It
   # does two jobs. The screen: this X11SRA has neither a BMC nor onboard video,
   # so without a card there is no POST and no console (kiosque captures its
   # HDMI). And k3s, since 2026-12-29: Frigate and bge-m3. It ran on nouveau, for
   # the screen only, until then. Never passed through.
-  # Its three other functions: 65:00.1 HDMI audio (10de:1aeb), .2 USB 3.1
-  # controller (10de:1aec), .3 USB-C UCSI controller (10de:1aed).
+  # One other function: 65:00.1 HDMI audio (10de:228e).
   labo.gpus = [
-    { slot = "65:00.0"; id = "10de:2188"; audioId = "10de:1aeb"; model = "GTX 1650"; die = "TU116"; vram = "4 Go"; }
+    { slot = "65:00.0"; id = "10de:2507"; audioId = "10de:228e"; model = "RTX 3050"; die = "GA106"; vram = "8 Go"; }
   ];
 
   nixpkgs.config.allowUnfree = true;
