@@ -119,6 +119,35 @@ décembre : re-juger tout chaque nuit ne tiendra pas en 3 heures). `session.sh`,
 (`recall.sh`) passe toujours par la boucle seule. La sortie de `session.sh` dit `mechanical=` (renouvelées
 sans modèle) et `grouped=` (prouvées par l'étage 2).
 
+### Les gardes du 2026-12-31
+
+Trois gardes ajoutées après l'essai de qwen4 sous vLLM, où les erreurs plantées ont montré deux
+« confirme » faux et cinq fausses alertes sur 40 affirmations :
+
+- **Un nom de machine est une valeur** (`night-mcp.py`, `values`). « the luna KeePass trigger »,
+  planté à la place de « aws », a été confirmé deux fois avec des preuves qui ne nommaient pas luna :
+  un nom d'hôte écrit en clair n'était pas une valeur à prouver. Les noms sont les dossiers de
+  `nixos-iac/hosts`. Rejoué sur les verdicts de la nuit du 31 : 2 « confirme » refusés sur 209.
+- **Une différence d'écriture n'est pas une contradiction** (consigne de l'agent) : `noTLSVerify`
+  pour `no_tls_verify`, une adresse abrégée, un détail que l'affirmation ne donne pas.
+- **Le deuxième avis** (`tiers.py second`, `NIGHT_SECOND=0` le coupe) : chaque « contredit » est
+  rejugé seul, par un appel neuf qui ne voit que l'affirmation, sa ligne et les lignes citées contre
+  elle. Il **étiquette, il ne retire rien** : « same » ou « silent » ajoute « Deuxième avis :
+  douteux » à l'entrée de la file, à lire en dernier. Mesuré sur 80 affirmations plantées ou témoins
+  par configuration, avec la consigne ci-dessus : un deuxième avis qui rétrogradait enlevait 1 fausse
+  alerte sur 2 et 2 vraies erreurs sur 23 sous vLLM (modèle RedHat), 1 sur 1 et 5 sur 21 sous
+  llama.cpp, rien sur 25 et 1 avec le modèle de NVIDIA.
+
+### Plusieurs lots de front
+
+`NIGHT_PARALLEL=<n>` (1 par défaut, et c'est ce que veut llama.cpp avec sa place unique) fait rouler
+n lots à la fois contre un serveur qui prend plusieurs requêtes (vLLM). Chaque place prend le
+prochain lot libre ; chaque lot a ses fichiers (`verdicts-<i>.json`, fusionnés dans `verdicts.json`
+à chaque fin de lot), chaque place son HOME OpenCode et son relais. Les tirs groupés de l'étage 2
+vont deux à la fois au plus (`flock`) : trois dossiers de 110k jetons lus ensemble faisaient attendre
+le chat 67 s, et un seul à la fois (2 min 40 s par tir) laissait les places à ne rien faire.
+Le plafond de mémoire d'OpenCode passe alors de 4096 à 2560 Mio par place.
+
 ## Pourquoi un harnais guidé, et pas un agent libre
 
 Le banc des mensonges plantés du 2026-12-07 (qwen4, une section de `current-state.md`

@@ -93,6 +93,11 @@ def to_fix(sel, ver):
             print(k)
 
 
+# tiers.py « second »: what a fresh call thought of the contradiction, when it was not « wrong »
+DOUBT = {"same": "douteux — même chose, écrite autrement (à lire en dernier)",
+         "silent": "douteux — la preuve citée ne parle pas de ce que dit l'affirmation (à lire en dernier)"}
+
+
 def uncertain(sel, ver, p2, output, label, doc):
     claims = {a["num"]: a for a in load(sel, [])}
     v = load(ver, {})
@@ -134,6 +139,7 @@ def uncertain(sel, ver, p2, output, label, doc):
             f"- Affirmation : « {text} »",
             f"- Verdict de qwen4 : contredit — {' '.join(str(x.get('note', '')).split())[:400]}",
             f"- Preuve citée : {proof or '(aucune)'}",
+            *([f"- Deuxième avis : {DOUBT[x['second']]}"] if x.get("second") in DOUBT else []),
             f"- Pas écrit parce que : {why}",
         ]))
     if additions:

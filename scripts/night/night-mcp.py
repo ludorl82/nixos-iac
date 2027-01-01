@@ -148,8 +148,20 @@ def proof_exists(a):
     return ex
 
 
+def host_names():
+    """The lab's host names: the directories of nixos-iac/hosts in the view."""
+    d = os.path.join(ROOT, "nixos-iac", "hosts")
+    return sorted(h for h in os.listdir(d) if os.path.isdir(os.path.join(d, h))) if os.path.isdir(d) else []
+
+
+HOSTS = host_names()
+
+
 def values(text):
-    """The checkable values of a claim: every `code` and every token that contains a digit."""
+    """The checkable values of a claim: every `code`, every token that contains a digit, and
+    every host name, even in plain text. On 2026-12-31 « the luna KeePass trigger » (planted
+    over « aws ») was confirmed twice with proofs that never named luna: a bare host name was
+    not a value, so nothing asked for its proof."""
     v = []
     for c in re.findall(r"`([^`]+)`", text):
         c = c.strip()
@@ -160,6 +172,9 @@ def values(text):
         t = t.strip(".:,;-/")
         if len(t) >= 2 and t not in v and not re.fullmatch(r"\d", t):
             v.append(t)
+    for h in HOSTS:
+        if h not in v and re.search(r"(?<![\w.-])" + re.escape(h) + r"(?![\w-])", without_code):
+            v.append(h)
     return v
 
 
