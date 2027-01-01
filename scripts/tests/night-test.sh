@@ -105,7 +105,9 @@ echo '  ups = "CyberPower 1500 VA";' >> "$T/view/nixos-iac/modules/console.nix"
 cat > "$T/claims2.json" <<'CLAIMS2'
 [{"num": 901, "lines": "1", "text": "the console memory is set in `nixos-iac` `modules/console.nix`", "seen": "x"},
  {"num": 902, "lines": "1", "text": "a CyberPower 1500VA UPS", "seen": "x"},
- {"num": 903, "lines": "1", "text": "the console memory is set on `vega`", "seen": "x"}]
+ {"num": 903, "lines": "1", "text": "the console memory is set on `vega`", "seen": "x"},
+ {"num": 904, "lines": "1", "text": "the console memory is set on vega, at 14g", "seen": "x"},
+ {"num": 905, "lines": "1", "text": "the console memory of the vegan host is 14g", "seen": "x"}]
 CLAIMS2
 r=$(CLAIMS_FILE="$T/claims2.json" mcp verdict 1 99 "{\"name\":\"verdict\",\"arguments\":{\"num\":901,\"status\":\"confirmed\",$PROOF_MEM}}")
 has "« confirmed »: the proof's repo and path prove nixos-iac and modules/console.nix" "$r" "recorded (confirmed)"
@@ -113,6 +115,12 @@ r=$(CLAIMS_FILE="$T/claims2.json" mcp verdict 1 99 "{\"name\":\"verdict\",\"argu
 has "« confirmed »: 1500VA = 1500 VA" "$r" "recorded (confirmed)"
 r=$(CLAIMS_FILE="$T/claims2.json" mcp verdict 1 99 "{\"name\":\"verdict\",\"arguments\":{\"num\":903,\"status\":\"confirmed\",$PROOF_MEM}}")
 has "« confirmed »: a host that neither the text nor the place of the proof names stays refused" "$(grep -o 'Without proof: [^.]*' <<<"$r")" "vega"
+# 2026-12-31: « the luna KeePass trigger », planted over « aws », confirmed twice without a proof naming luna
+mkdir -p "$T/view/nixos-iac/hosts/vega"
+r=$(CLAIMS_FILE="$T/claims2.json" mcp verdict 1 99 "{\"name\":\"verdict\",\"arguments\":{\"num\":904,\"status\":\"confirmed\",$PROOF_MEM}}")
+has "« confirmed »: a host named in plain text needs its proof too" "$(grep -o 'Without proof: [^.]*' <<<"$r")" "vega"
+r=$(CLAIMS_FILE="$T/claims2.json" mcp verdict 1 99 "{\"name\":\"verdict\",\"arguments\":{\"num\":905,\"status\":\"confirmed\",$PROOF_MEM}}")
+has "« confirmed »: a word that only contains a host name is not one" "$r" "recorded (confirmed)"
 has "replace (the write) keeps the strict rule: without the places" "$(grep -n 'missing = ' "$N/night-mcp.py")" "proven(t, ex)]"
 
 r=$(mcp replace "${port_lines%-*}" "${port_lines#*-}" "{\"name\":\"replace\",\"arguments\":{\"before\":\"SSH :2200\",\"after\":\"SSH :2299\",$PROOF_CODE}}")
@@ -184,6 +192,41 @@ has "write off: the contradicted simple fact goes to the queue, with the reason"
 is "write off: relation, refusal and simple fact, all three to the queue" "$n3" 3
 loop=$(sed -n '/^for num in .*to-fix/,/^done/p' "$N/session.sh" | head -3)
 has "session.sh: pass 2 stops dead without NIGHT_WRITE=1" "$loop" '[ "$WRITE" = 1 ] || break'
+# 2026-12-31: the second opinion on a « contradicted » (a stub server answers by the claim's text)
+cat > "$T/second-srv.py" <<'SRV'
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"][0]["content"]
+        q = q[q.index("\nCLAIM\n"):q.index("\nLINES\n")]
+        j = "same" if "noTLSVerify" in q else "wrong" if "port 2200" in q else "perhaps"
+        b = json.dumps({"choices": [{"message": {"content": json.dumps({"judgement": j})}}]}).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H); print(s.server_address[1], flush=True); s.serve_forever()
+SRV
+python3 -I "$T/second-srv.py" > "$T/second.port" & second_pid=$!
+for _ in $(seq 50); do [ -s "$T/second.port" ] && break; sleep 0.1; done
+echo '[{"num": 1, "text": "the tunnel sets noTLSVerify"}, {"num": 2, "text": "sshd listens on port 2200"}, {"num": 3, "text": "three"}, {"num": 4, "text": "four"}]' > "$T/second-claims.json"
+echo '{"1": {"status": "contradicted", "repo": "r", "path": "p", "excerpt": "no_tls_verify = true", "note": "spelled otherwise"},
+ "2": {"status": "contradicted", "repo": "r", "path": "p", "excerpt": "ports = 2222", "note": "2222"},
+ "3": {"status": "contradicted", "repo": "r", "path": "p", "excerpt": "x", "note": "n"}, "4": {"status": "confirmed"}}' > "$T/second-v.json"
+r=$(python3 -I "$N/tiers.py" second "$T/second-claims.json" "$T/second-v.json" "http://127.0.0.1:$(cat "$T/second.port")/v1" qwen4 2>/dev/null)
+kill "$second_pid" 2>/dev/null
+is "second opinion: one contradiction stands, one was a matter of writing" "$r" "1 1"
+is "second opinion: writing -> unverifiable; wrong and an unreadable answer stay contradicted; the rest untouched" \
+  "$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(*[v[k]["status"] for k in "1234"])' "$T/second-v.json")" \
+  "unverifiable contradicted contradicted confirmed"
+has "second opinion: the first reason is kept in the note" "$(grep -o 'second opinion (same), was contradicted: spelled otherwise' "$T/second-v.json")" "spelled otherwise"
+# 2026-12-31: several batches at once; what must hold then
+has "session.sh: one batch at a time by default" "$(grep '^PARALLEL=' "$N/session.sh")" 'PARALLEL="${NIGHT_PARALLEL:-1}"'
+has "session.sh: the grouped shots go one at a time" "$(grep 'tiers.py" grouped' "$N/session.sh")" 'flock "$R/grouped.lock"'
+has "session.sh: every batch writes its own verdicts" "$(grep 'local VER=' "$N/session.sh")" 'verdicts-$i.json'
+mkdir -p "$T/merge"; echo '{"1": {"status": "confirmed", "mechanical": true}}' > "$T/merge/verdicts.json"
+echo '{"2": {"status": "contradicted"}}' > "$T/merge/verdicts-0.json"; echo '{"3": {"status": "unverifiable"}' > "$T/merge/verdicts-40.json"
+( R="$T/merge"; eval "$(sed -n '/^merge() {/,/^}/p' "$N/session.sh")"; merge )
+is "session.sh: merge adds the finished batches to tier 1's, and skips a file being written" \
+  "$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' "$T/merge/verdicts.json")" "['1', '2']"
 has "session.sh: writing is off by default" "$(grep '^WRITE=' "$N/session.sh")" 'WRITE="${NIGHT_WRITE:-0}"'
 
 # the session's OpenCode config, as session.sh writes it: no snapshots (10.8 GiB
@@ -227,7 +270,7 @@ resps=("$T/relay/batch-7/"*.resp)
 is "relay: a GET is not recorded" "${#resps[@]}" 1
 kill "$RL" "$UP" 2>/dev/null
 grep -q '"$URL_OC" "$MODEL"' "$N/session.sh" && ok "session.sh: the batches talk to the relay" || bad "session.sh: the batches talk to the relay"
-has "session.sh: a batch that ended normally has its recording deleted" "$(sed -n '/^oc() {/,/^}/p' "$N/session.sh")" 'rm -rf "${R:?}/relay/${batch:?}"'
+has "session.sh: a batch that ended normally has its recording deleted" "$(sed -n '/^oc() {/,/^}/p' "$N/session.sh")" 'rm -rf "${rd:?}/${batch:?}"'
 
 echo "== oc-template.sh"
 # 2026-12-09: in an empty HOME, OpenCode installs its plugin in the background during the

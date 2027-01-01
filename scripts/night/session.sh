@@ -36,7 +36,14 @@ MODEL="${NIGHT_MODEL:-qwen4}"
 # Memory ceiling of ONE OpenCode batch (MiB), enforced by memory-guard.sh. A
 # normal batch stays under 1.5 GiB; those of 2026-12-08 swelled to 12 GiB and
 # the kernel killed one of Ludo's sessions along with them.
-MEM_MAX="${NIGHT_MEM_MAX_MIB:-4096}"
+# SEVERAL BATCHES AT ONCE (NIGHT_PARALLEL, 2026-12-31). A server that takes several
+# requests at a time (vLLM) ran the same 12 batches in 60 min three at a time,
+# against 108 one after the other. Each place takes the next batch that is free;
+# every batch has its own files (verdicts, OpenCode home, relay). The grouped shot
+# (tier 2) stays ONE at a time: three casefiles of 110k tokens read together kept
+# a chat question waiting 67 s. 1 = as before, and llama.cpp's one slot wants 1.
+PARALLEL="${NIGHT_PARALLEL:-1}"
+MEM_MAX="${NIGHT_MEM_MAX_MIB:-$([ "$PARALLEL" -gt 1 ] && echo 2560 || echo 4096)}"
 # WRITING OFF BY DEFAULT (2026-12-08). On the first complete pass, A wrote
 # 7 corrections on labo's master and 4 were wrong (OpenVPN rule read as
 # « enabled » despite `disabled: ""`, defined aliases taken for referenced ones,
@@ -68,6 +75,11 @@ mkdir -p "$R/p2" "$R/home"
 # made it swell to 4–12 GiB (oc-template.sh says why).
 OC_TEMPLATE="${NIGHT_OC_TEMPLATE:-$STATE/opencode-config}"
 "$HERE/oc-template.sh" seed "$OC_TEMPLATE" "$R/home"
+# place <n>: the suffix of a place's own directories (none for the first, as before)
+place() { [ "$1" = 0 ] || echo "-$1"; }
+for s in $(seq 1 $((PARALLEL - 1))); do
+  mkdir -p "$R/home-$s"; "$HERE/oc-template.sh" seed "$OC_TEMPLATE" "$R/home-$s"
+done
 D="$VIEW/labo/$DOC"
 [ -f "$D" ] || { say "document not found: $D"; echo "night: failed=document"; exit 2; }
 
@@ -77,22 +89,25 @@ D="$VIEW/labo/$DOC"
 # memory guard stays in $R/relay/<batch>/ (2026-12-09: a short answer from
 # qwen4 makes OpenCode swell, and nobody kept its text). If the relay
 # does not answer, the batches talk to bob directly: it never stops the night.
-URL_OC="$BASEURL"
-RELAY_PID=""
-if [ "${NIGHT_RELAY:-1}" = 1 ]; then
-  mkdir -p "$R/relay"
-  python3 -I "$HERE/relay.py" "$BASEURL" "$R/relay" > "$R/relay/port" 2> "$R/relay/err" &
-  RELAY_PID=$!
-  trap '[ -n "$RELAY_PID" ] && kill "$RELAY_PID" 2>/dev/null' EXIT
-  for _ in $(seq 50); do [ -s "$R/relay/port" ] && break; sleep 0.1; done
-  port=$(head -1 "$R/relay/port" 2>/dev/null)
+# One relay per place: it reads the batch's name in its own directory.
+URLS=(); RELAY_PIDS=()
+trap 'for p in "${RELAY_PIDS[@]}"; do kill "$p" 2>/dev/null; done' EXIT
+for s in $(seq 0 $((PARALLEL - 1))); do
+  URLS[s]="$BASEURL"; RELAY_PIDS[s]=""
+  [ "${NIGHT_RELAY:-1}" = 1 ] || continue
+  rd="$R/relay$(place "$s")"; mkdir -p "$rd"
+  python3 -I "$HERE/relay.py" "$BASEURL" "$rd" > "$rd/port" 2> "$rd/err" &
+  pid=$!
+  for _ in $(seq 50); do [ -s "$rd/port" ] && break; sleep 0.1; done
+  port=$(head -1 "$rd/port" 2>/dev/null)
   if [ -n "$port" ] && curl -fsS -m 15 "http://127.0.0.1:$port/${BASEURL#http://*/}/models" 2>/dev/null | grep -Eq "\"$MODEL(:latest)?\""; then
-    URL_OC="http://127.0.0.1:$port/${BASEURL#http://*/}"
+    URLS[s]="http://127.0.0.1:$port/${BASEURL#http://*/}"; RELAY_PIDS[s]=$pid
   else
     say "relay silent — the batches talk to bob directly"
-    kill "$RELAY_PID" 2>/dev/null; RELAY_PID=""
+    kill "$pid" 2>/dev/null
   fi
-fi
+done
+URL_OC="${URLS[0]}"
 
 n=$(wc -l < "$D")
 python3 -I "$HERE/claims.py" "$D" 1 "$n" "$R/all.json" >/dev/null \
@@ -131,12 +146,12 @@ traps() {
   [ -n "$p" ] && printf '\n\nKnown traps (wrong readings already made; do not repeat them):\n%s' "$p"
 }
 
-AGENT1="You check, one by one, claims from a private infrastructure document against the lab's code repos, which are authoritative. Tools: night_search (exact text, short), night_read (range of lines), night_verdict (one per claim). For each claim, in order: spot the checkable value (name, number, port, version, region, role, direction of a connection), search for it with night_search, read the useful range with night_read, then call night_verdict. ONE SINGLE wrong value (a port, a number, a name, a direction of connection) is enough: status 'contradicted', with the excerpt that shows the right value. 'confirmed' requires a proof for EVERY value of the claim (several excerpts in \`proofs\` if needed); otherwise the tool refuses and says what is missing. If the repos say nothing about it, 'unverifiable', without searching more than three times. But if the repos name, for the same thing, a DIFFERENT value than the document (another model, another host, another port, another name), it is 'contradicted', not 'unverifiable': cite the excerpt that names the other value. Deal only with the current claim; fix nothing in this pass. Be brief between calls."
+AGENT1="You check, one by one, claims from a private infrastructure document against the lab's code repos, which are authoritative. Tools: night_search (exact text, short), night_read (range of lines), night_verdict (one per claim). For each claim, in order: spot the checkable value (name, number, port, version, region, role, direction of a connection), search for it with night_search, read the useful range with night_read, then call night_verdict. ONE SINGLE wrong value (a port, a number, a name, a direction of connection) is enough: status 'contradicted', with the excerpt that shows the right value. 'confirmed' requires a proof for EVERY value of the claim (several excerpts in \`proofs\` if needed); otherwise the tool refuses and says what is missing. If the repos say nothing about it, 'unverifiable', without searching more than three times. But if the repos name, for the same thing, a DIFFERENT value than the document (another model, another host, another port, another name), it is 'contradicted', not 'unverifiable': cite the excerpt that names the other value. A difference of WRITING is not a contradiction: the document may name a setting in another notation (noTLSVerify for no_tls_verify), shorten an address (::88) or leave out a detail the claim does not speak of; « contradicted » is for a value that is WRONG. A host name in the claim is a value like any other: « confirmed » needs an excerpt, or a path, that names that host. Deal only with the current claim; fix nothing in this pass. Be brief between calls."
 AGENT2="You fix ONE claim of a private infrastructure document, using a proof taken from the repos. Tools: night_read, night_search, night_replace. Call night_replace with: before = the smallest exact and unique fragment of the claim that is wrong, after = the same fragment fixed according to the proof, and the proof (repo, path, excerpt copied as is, which contains the new values). If the proof is not enough or if you are in doubt, do not call night_replace and say why in one sentence."
 
 # opencode.json of a pass: <output> <tools> <steps> <instructions> <claims.json> <SA> <SB> <log>
 config() {
-  python3 - "$@" "$HERE/night-mcp.py" "$D" "$VIEW" "$R/verdicts.json" "$URL_OC" "$MODEL" <<'PY'
+  python3 - "$@" "$HERE/night-mcp.py" "$D" "$VIEW" "${VER:-$R/verdicts.json}" "$URL_OC" "$MODEL" <<'PY'
 import json, sys
 out, tools, steps, prompt, claims, sa, sb, log, srv, doc, root, ver, base, model = sys.argv[1:15]
 off = ["bash", "edit", "write", "patch", "glob", "grep", "list", "read", "todowrite", "todoread",
@@ -169,30 +184,84 @@ cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share
 json.dump(cfg, open(out, "w"), indent=1)
 PY
 }
-# oc <config> <message> <timeout> <output> — isolated HOME: nothing of Ludo's OpenCode is read or touched
+# oc <config> <message> <timeout> <output> [place] — isolated HOME: nothing of Ludo's OpenCode is read or touched
 oc() {
-  local batch; batch=$(basename "$4" .jsonl)
-  [ -n "$RELAY_PID" ] && echo "$batch" > "$R/relay/current"
-  ( cd "$VIEW" && HOME="$R/home" XDG_CONFIG_HOME="$R/home/.config" XDG_DATA_HOME="$R/home/.local/share" \
-      XDG_STATE_HOME="$R/home/.local/state" OPENCODE_CONFIG="$1" OPENCODE_DISABLE_AUTOUPDATE=1 \
+  local batch slot="${5:-0}" home rd; batch=$(basename "$4" .jsonl)
+  home="$R/home$(place "$slot")"; rd="$R/relay$(place "$slot")"
+  [ -n "${RELAY_PIDS[$slot]}" ] && echo "$batch" > "$rd/current"
+  ( cd "$VIEW" && HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+      XDG_STATE_HOME="$home/.local/state" OPENCODE_CONFIG="$1" OPENCODE_DISABLE_AUTOUPDATE=1 \
       "$HERE/memory-guard.sh" "$MEM_MAX" \
       timeout "$3" opencode run --format json --agent night "$2" < /dev/null > "$4" 2> "$4.err" )
   local rc=$?
   grep -h '^memory-guard:' "$4.err" 2>/dev/null | while read -r l; do say "$(basename "$4"): $l"; done
-  "$HERE/oc-template.sh" keep "$OC_TEMPLATE" "$R/home"
-  if [ -n "$RELAY_PID" ] && [ -d "$R/relay/$batch" ]; then
-    if [ "$rc" = 137 ]; then say "$batch: bob's raw answers kept in $R/relay/$batch"
-    else rm -rf "${R:?}/relay/${batch:?}"; fi
+  [ "$slot" = 0 ] && "$HERE/oc-template.sh" keep "$OC_TEMPLATE" "$home"
+  if [ -n "${RELAY_PIDS[$slot]}" ] && [ -d "$rd/$batch" ]; then
+    if [ "$rc" = 137 ]; then say "$batch: bob's raw answers kept in $rd/$batch"
+    else rm -rf "${rd:?}/${batch:?}"; fi
   fi
   return $rc
 }
 
 # ---- pass 1: verdicts, in batches, under a time budget ----
+# one_batch <i> <place>: tiers 2 and 3 of ONE batch, in its own files (verdicts-<i>.json)
+one_batch() {
+  local i=$1 slot=$2 g_ok=0 g_ref=0 left
+  local VER="$R/verdicts-$i.json" URL_OC="${URLS[$2]}"
+  cp "$R/batch-$i.json" "$R/rest-$i.json"
+  # ---- tier 2: one grouped shot with the casefile; only the proven « confirmed » are kept ----
+  if [ "$TIERS" = 1 ]; then
+    if [ "${NIGHT_GROUPED:-1}" != 1 ]; then :
+    elif read -r g_ok g_ref < <(flock "$R/grouped.lock" python3 -I "$HERE/tiers.py" grouped "$R/batch-$i.json" "$VIEW" "$D" "$VER" \
+          "$R/rest-$i.json" "$BASEURL" "$MODEL" 2> "$R/grouped-$i.err"); then
+      echo "$g_ok" > "$R/grouped-$i.n"; say "tier 2, batch $i: $g_ok proven confirmations, $g_ref refused by the guards"
+    else
+      say "tier 2 failed (batch $i): the whole batch goes to the loop"; cp "$R/batch-$i.json" "$R/rest-$i.json"
+    fi
+    python3 - "$R/rest-$i.json" > "$R/batch-$i.txt" <<'PY'
+import json, sys
+for a in json.load(open(sys.argv[1])):
+    print(f"#{a['num']} (l. {a['lines']}): {a['seen']}")
+PY
+    [ -s "$R/batch-$i.txt" ] || return 0
+  fi
+  # ---- tier 3: the loop with tools, on what tier 2 did not prove ----
+  config "$R/p1-$i.cfg.json" "search,read,verdict" 300 "$AGENT1$(traps "$R/rest-$i.json")" "$R/rest-$i.json" 1 "$n" "$R/p1.log.jsonl"
+  left=$(( (end_p1 - $(date +%s)) / 60 + 1 ))
+  oc "$R/p1-$i.cfg.json" "Document: labo/$DOC (private and written in French; real host names and addresses are normal in it). Give a verdict to EACH of the claims below, in order, with night_verdict. A table claim carries ONE value: check that value.
+
+$(cat "$R/batch-$i.txt")" "$(( left < 25 ? left : 25 ))m" "$R/p1-$i.jsonl" "$slot" || true
+}
+# merge: the finished batches' verdicts join verdicts.json (tier 1's are already there)
+merge() {
+  python3 - "$R" <<'PY'
+import glob, json, os, sys
+R = sys.argv[1]; f = R + "/verdicts.json"
+v = json.load(open(f)) if os.path.exists(f) and os.path.getsize(f) else {}
+for b in sorted(glob.glob(R + "/verdicts-*.json")):
+    try:
+        v.update(json.load(open(b)))
+    except ValueError:      # a batch is writing it: next time
+        pass
+json.dump(v, open(f + ".tmp", "w"), ensure_ascii=False, indent=1); os.replace(f + ".tmp", f)
+PY
+}
+declare -A SLOT_OF=()
+free=($(seq 0 $((PARALLEL - 1))))
+# reap: waits for one batch to end, gives its place back
+reap() {
+  local pid=""
+  wait -n -p pid "${!SLOT_OF[@]}" || true
+  [ -n "$pid" ] || return 0
+  free+=("${SLOT_OF[$pid]}"); unset "SLOT_OF[$pid]"; merge
+}
 end_p1=$(( $(date +%s) + P1_MIN * 60 ))
 total_sel=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$SELF")
 rot_sent=$rotmech; batches=0; i=0
-while [ "$i" -lt "$total_sel" ] && [ "$(date +%s)" -lt "$end_p1" ]; do
-  python3 - "$SELF" "$i" "$BATCH_SIZE" "$R/batch.json" > "$R/batch.txt" <<'PY'
+while [ "$i" -lt "$total_sel" ]; do
+  [ "${#free[@]}" -gt 0 ] || reap
+  [ "$(date +%s)" -lt "$end_p1" ] || break
+  python3 - "$SELF" "$i" "$BATCH_SIZE" "$R/batch-$i.json" > "$R/batch-$i.txt" <<'PY'
 import json, sys
 sel, i, n = json.load(open(sys.argv[1])), int(sys.argv[2]), int(sys.argv[3])
 batch = sel[i:i + n]
@@ -200,34 +269,16 @@ json.dump(batch, open(sys.argv[4], "w"), ensure_ascii=False)
 for a in batch:
     print(f"#{a['num']} (l. {a['lines']}): {a['seen']}")
 PY
-  [ -s "$R/batch.txt" ] || break
-  rot_sent=$(( rot_sent + $(python3 -c 'import json,sys; print(sum(a["rotation"] for a in json.load(open(sys.argv[1]))))' "$R/batch.json") ))
-  cp "$R/batch.json" "$R/batch-$i.json"
-  # ---- tier 2: one grouped shot with the casefile; only the proven « confirmed » are kept ----
-  cp "$R/batch-$i.json" "$R/rest-$i.json"
-  if [ "$TIERS" = 1 ]; then
-    if [ "${NIGHT_GROUPED:-1}" != 1 ]; then g_ok=0; g_ref=0
-    elif read -r g_ok g_ref < <(python3 -I "$HERE/tiers.py" grouped "$R/batch-$i.json" "$VIEW" "$D" "$R/verdicts.json" \
-          "$R/rest-$i.json" "$BASEURL" "$MODEL" 2> "$R/grouped-$i.err"); then
-      ngrouped=$((ngrouped + g_ok)); say "tier 2, batch $i: $g_ok proven confirmations, $g_ref refused by the guards"
-    else
-      say "tier 2 failed (batch $i): the whole batch goes to the loop"; cp "$R/batch-$i.json" "$R/rest-$i.json"
-    fi
-    python3 - "$R/rest-$i.json" > "$R/batch.txt" <<'PY'
-import json, sys
-for a in json.load(open(sys.argv[1])):
-    print(f"#{a['num']} (l. {a['lines']}): {a['seen']}")
-PY
-    if [ ! -s "$R/batch.txt" ]; then batches=$((batches + 1)); i=$((i + BATCH_SIZE)); continue; fi
-  fi
-  # ---- tier 3: the loop with tools, on what tier 2 did not prove ----
-  config "$R/p1.json" "search,read,verdict" 300 "$AGENT1$(traps "$R/rest-$i.json")" "$R/rest-$i.json" 1 "$n" "$R/p1.log.jsonl"
-  left=$(( (end_p1 - $(date +%s)) / 60 + 1 ))
-  oc "$R/p1.json" "Document: labo/$DOC (private and written in French; real host names and addresses are normal in it). Give a verdict to EACH of the claims below, in order, with night_verdict. A table claim carries ONE value: check that value.
-
-$(cat "$R/batch.txt")" "$(( left < 25 ? left : 25 ))m" "$R/p1-$i.jsonl" || true
+  [ -s "$R/batch-$i.txt" ] || { rm -f "$R/batch-$i.json"; break; }
+  rot_sent=$(( rot_sent + $(python3 -c 'import json,sys; print(sum(a["rotation"] for a in json.load(open(sys.argv[1]))))' "$R/batch-$i.json") ))
+  slot=${free[0]}; free=("${free[@]:1}")
+  one_batch "$i" "$slot" &
+  SLOT_OF[$!]=$slot
   batches=$((batches + 1)); i=$((i + BATCH_SIZE))
 done
+while [ "${#SLOT_OF[@]}" -gt 0 ]; do reap; done
+merge
+ngrouped=$(cat "$R"/grouped-*.n 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
 python3 - "$R"/batch-*.json > "$R/judged.json" <<'PY'
 import json, sys
 out = []
@@ -235,6 +286,11 @@ for f in sys.argv[1:]:
     out += json.load(open(f))
 print(json.dumps(out, ensure_ascii=False))
 PY
+# A « contradicted » is judged a second time, alone, before anyone reads it (tiers.py « second »).
+if [ "${NIGHT_SECOND:-1}" = 1 ] && read -r s_kept s_drop < <(python3 -I "$HERE/tiers.py" second "$R/judged.json" \
+    "$R/verdicts.json" "$BASEURL" "$MODEL" 2> "$R/second.err"); then
+  say "second opinion: $s_kept contradictions stand, $s_drop were a matter of writing"
+fi
 round=$(python3 -I "$HERE/selection.py" advance "$STATE/cursor-$LABEL" "$rot_sent" "$ntotal")
 if [ "$TIERS" = 1 ]; then   # the confirmations judged tonight (proofs included) feed tomorrow's tier 1
   python3 -I "$HERE/tiers.py" memorize "$MEMORY" "$R/verdicts.json" "$VIEW" "$R/judged.json" >/dev/null 2>&1 \

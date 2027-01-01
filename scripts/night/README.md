@@ -119,6 +119,33 @@ décembre : re-juger tout chaque nuit ne tiendra pas en 3 heures). `session.sh`,
 (`recall.sh`) passe toujours par la boucle seule. La sortie de `session.sh` dit `mechanical=` (renouvelées
 sans modèle) et `grouped=` (prouvées par l'étage 2).
 
+### Les gardes du 2026-12-31
+
+Trois gardes ajoutées après l'essai de qwen4 sous vLLM, où les erreurs plantées ont montré deux
+« confirme » faux et cinq fausses alertes sur 40 affirmations :
+
+- **Un nom de machine est une valeur** (`night-mcp.py`, `values`). « the luna KeePass trigger »,
+  planté à la place de « aws », a été confirmé deux fois avec des preuves qui ne nommaient pas luna :
+  un nom d'hôte écrit en clair n'était pas une valeur à prouver. Les noms sont les dossiers de
+  `nixos-iac/hosts`. Rejoué sur les verdicts de la nuit du 31 : 2 « confirme » refusés sur 209.
+- **Une différence d'écriture n'est pas une contradiction** (consigne de l'agent) : `noTLSVerify`
+  pour `no_tls_verify`, une adresse abrégée, un détail que l'affirmation ne donne pas.
+- **Le deuxième avis** (`tiers.py second`, `NIGHT_SECOND=0` le coupe) : chaque « contredit » est
+  rejugé seul, par un appel neuf qui ne voit que l'affirmation et les lignes citées contre elle.
+  « same » ou « silent » le ramène à « inverifiable », avec la première raison gardée dans la note.
+  Rejoué sur les verdicts enregistrés : 4 fausses alertes sur 5 retirées, 20 vraies erreurs sur 22
+  gardées (les deux perdues étaient contredites pour une mauvaise raison) ; sur les lots de la nuit,
+  6 « contredit » sur 17 retirés, presque tous des preuves absentes.
+
+### Plusieurs lots de front
+
+`NIGHT_PARALLEL=<n>` (1 par défaut, et c'est ce que veut llama.cpp avec sa place unique) fait rouler
+n lots à la fois contre un serveur qui prend plusieurs requêtes (vLLM). Chaque place prend le
+prochain lot libre ; chaque lot a ses fichiers (`verdicts-<i>.json`, fusionnés dans `verdicts.json`
+à chaque fin de lot), chaque place son HOME OpenCode et son relais. Le tir groupé de l'étage 2 reste
+un à la fois (`flock`) : trois dossiers de 110k jetons lus ensemble faisaient attendre le chat 67 s.
+Le plafond de mémoire d'OpenCode passe alors de 4096 à 2560 Mio par place.
+
 ## Pourquoi un harnais guidé, et pas un agent libre
 
 Le banc des mensonges plantés du 2026-12-07 (qwen4, une section de `current-state.md`

@@ -181,6 +181,51 @@ def grouped(batch_f, view, doc, verdicts_f, rest_f, url, model):
     print(len(ok), refused)
 
 
+# -------------------------------------------------------- second opinion
+# 2026-12-31, planted errors: 5 false alarms out of 40 controls, every one a difference of
+# WRITING (noTLSVerify for no_tls_verify, ::88 for the whole address) or a detail the proof
+# did not speak of. A « contradicted » is what Ludo reads in the morning: a fresh call, that
+# sees only the claim and the lines held against it, judges it again. Only « wrong » keeps it.
+SECOND = """A checker says the CLAIM below, from a private infrastructure document, is CONTRADICTED by the LINES of the lab's repositories quoted under it. Judge that one verdict, from these lines only.
+- "wrong": the lines give ANOTHER value for the very thing the claim states: another host, number, port, version, path, or the opposite direction.
+- "same": the lines say the same thing in another notation or spelling (noTLSVerify for no_tls_verify, a shortened address, another unit, French for English).
+- "silent": the lines do not speak of what the claim states, or the claim only leaves out a detail the lines have.
+Answer with a SINGLE JSON object: {"claim_value":"what the claim states","repo_value":"what the lines state for the same thing, or empty","judgement":"wrong|same|silent"}"""
+
+
+def second(claims_f, verdicts_f, url, model):
+    claims = {str(a["num"]): a for a in read_json(claims_f, [])}
+    verdicts = read_json(verdicts_f, {})
+    kept = dropped = 0
+    for k, v in verdicts.items():
+        if v.get("status") != "contradicted" or k not in claims or v.get("mechanical") or v.get("second"):
+            continue
+        lines = "\n".join(f"{p.get('repo', '')}/{p.get('path', '')}: {p.get('excerpt', '')}" for p in v.get("proofs") or [v])
+        body = {"model": model, "reasoning_effort": "none", "temperature": 0, "seed": 1, "max_tokens": 400,
+                "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content":
+                    f"{SECOND}\n\nCLAIM\n{claims[k]['text']}\n\nLINES\n{lines}\n\nTHE CHECKER'S REASON\n{v.get('note', '')}"}]}
+        try:
+            req = urllib.request.Request(url.rstrip("/") + "/chat/completions", json.dumps(body).encode(),
+                                         {"Content-Type": "application/json"})
+            rep = json.load(urllib.request.urlopen(req, timeout=120))
+            j = json.loads(rep["choices"][0]["message"]["content"])
+            j = j.get("judgement") if isinstance(j, dict) else None
+        except Exception as e:       # bob silent, invalid JSON: the verdict stays as it was
+            sys.stderr.write(f"tiers: second opinion failed for #{k} ({type(e).__name__})\n")
+            continue
+        if j not in ("wrong", "same", "silent"):
+            continue
+        v["second"] = j
+        if j == "wrong":
+            kept += 1
+        else:                        # not a contradiction: the claim is simply not proven
+            dropped += 1
+            v.update(status="unverifiable", note=f"second opinion ({j}), was contradicted: {v.get('note', '')}"[:300])
+            sys.stderr.write(f"tiers: #{k} no longer contradicted ({j})\n")
+    write_json(verdicts_f, verdicts)
+    print(kept, dropped)
+
+
 # --------------------------------------------------------------------- memory
 def memorize(memory_f, verdicts_f, view, *claims_fs):
     memory = read_json(memory_f, {})
@@ -213,4 +258,4 @@ def memorize(memory_f, verdicts_f, view, *claims_fs):
 
 if __name__ == "__main__":
     c, args = sys.argv[1], sys.argv[2:]
-    {"mechanical": mechanical, "grouped": grouped, "memorize": memorize}[c](*args)
+    {"mechanical": mechanical, "grouped": grouped, "second": second, "memorize": memorize}[c](*args)
