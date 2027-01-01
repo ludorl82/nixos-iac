@@ -223,7 +223,7 @@ is "second opinion: the queue keeps all three, and says which one is doubted" \
   "$(grep -c '^## ' "$T/second-q.md") $(grep -c 'Deuxième avis : douteux — même chose' "$T/second-q.md")" "3 1"
 # 2026-12-31: several batches at once; what must hold then
 has "session.sh: one batch at a time by default" "$(grep '^PARALLEL=' "$N/session.sh")" 'PARALLEL="${NIGHT_PARALLEL:-1}"'
-has "session.sh: the grouped shots go one at a time" "$(grep 'tiers.py" grouped' "$N/session.sh")" 'flock "$R/grouped.lock"'
+has "session.sh: the grouped shots go two at a time at most" "$(grep 'tiers.py" grouped' "$N/session.sh")" 'flock "$R/grouped.lock.$((slot % 2))"'
 has "session.sh: every batch writes its own verdicts" "$(grep 'local VER=' "$N/session.sh")" 'verdicts-$i.json'
 mkdir -p "$T/merge"; echo '{"1": {"status": "confirmed", "mechanical": true}}' > "$T/merge/verdicts.json"
 echo '{"2": {"status": "contradicted"}}' > "$T/merge/verdicts-0.json"; echo '{"3": {"status": "unverifiable"}' > "$T/merge/verdicts-40.json"

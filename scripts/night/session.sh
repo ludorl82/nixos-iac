@@ -39,9 +39,10 @@ MODEL="${NIGHT_MODEL:-qwen4}"
 # SEVERAL BATCHES AT ONCE (NIGHT_PARALLEL, 2026-12-31). A server that takes several
 # requests at a time (vLLM) ran the same 12 batches in 60 min three at a time,
 # against 108 one after the other. Each place takes the next batch that is free;
-# every batch has its own files (verdicts, OpenCode home, relay). The grouped shot
-# (tier 2) stays ONE at a time: three casefiles of 110k tokens read together kept
-# a chat question waiting 67 s. 1 = as before, and llama.cpp's one slot wants 1.
+# every batch has its own files (verdicts, OpenCode home, relay). The grouped shots
+# (tier 2) go TWO at a time at most: three casefiles of 110k tokens read together
+# kept a chat question waiting 67 s, and one at a time (2 min 40 s each) left the
+# places idle. 1 = as before, and llama.cpp's one slot wants 1.
 PARALLEL="${NIGHT_PARALLEL:-1}"
 MEM_MAX="${NIGHT_MEM_MAX_MIB:-$([ "$PARALLEL" -gt 1 ] && echo 2560 || echo 4096)}"
 # WRITING OFF BY DEFAULT (2026-12-08). On the first complete pass, A wrote
@@ -212,7 +213,7 @@ one_batch() {
   # ---- tier 2: one grouped shot with the casefile; only the proven « confirmed » are kept ----
   if [ "$TIERS" = 1 ]; then
     if [ "${NIGHT_GROUPED:-1}" != 1 ]; then :
-    elif read -r g_ok g_ref < <(flock "$R/grouped.lock" python3 -I "$HERE/tiers.py" grouped "$R/batch-$i.json" "$VIEW" "$D" "$VER" \
+    elif read -r g_ok g_ref < <(flock "$R/grouped.lock.$((slot % 2))" python3 -I "$HERE/tiers.py" grouped "$R/batch-$i.json" "$VIEW" "$D" "$VER" \
           "$R/rest-$i.json" "$BASEURL" "$MODEL" 2> "$R/grouped-$i.err"); then
       echo "$g_ok" > "$R/grouped-$i.n"; say "tier 2, batch $i: $g_ok proven confirmations, $g_ref refused by the guards"
     else

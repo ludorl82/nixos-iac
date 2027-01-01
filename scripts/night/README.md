@@ -143,8 +143,9 @@ Trois gardes ajoutées après l'essai de qwen4 sous vLLM, où les erreurs plant�
 `NIGHT_PARALLEL=<n>` (1 par défaut, et c'est ce que veut llama.cpp avec sa place unique) fait rouler
 n lots à la fois contre un serveur qui prend plusieurs requêtes (vLLM). Chaque place prend le
 prochain lot libre ; chaque lot a ses fichiers (`verdicts-<i>.json`, fusionnés dans `verdicts.json`
-à chaque fin de lot), chaque place son HOME OpenCode et son relais. Le tir groupé de l'étage 2 reste
-un à la fois (`flock`) : trois dossiers de 110k jetons lus ensemble faisaient attendre le chat 67 s.
+à chaque fin de lot), chaque place son HOME OpenCode et son relais. Les tirs groupés de l'étage 2
+vont deux à la fois au plus (`flock`) : trois dossiers de 110k jetons lus ensemble faisaient attendre
+le chat 67 s, et un seul à la fois (2 min 40 s par tir) laissait les places à ne rien faire.
 Le plafond de mémoire d'OpenCode passe alors de 4096 à 2560 Mio par place.
 
 ## Pourquoi un harnais guidé, et pas un agent libre
