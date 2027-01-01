@@ -207,17 +207,20 @@ s = http.server.HTTPServer(("127.0.0.1", 0), H); print(s.server_address[1], flus
 SRV
 python3 -I "$T/second-srv.py" > "$T/second.port" & second_pid=$!
 for _ in $(seq 50); do [ -s "$T/second.port" ] && break; sleep 0.1; done
-echo '[{"num": 1, "text": "the tunnel sets noTLSVerify"}, {"num": 2, "text": "sshd listens on port 2200"}, {"num": 3, "text": "three"}, {"num": 4, "text": "four"}]' > "$T/second-claims.json"
+echo '[{"num": 1, "lines": "1", "text": "the tunnel sets noTLSVerify"}, {"num": 2, "lines": "2", "text": "sshd listens on port 2200", "seen": "row | sshd listens on port 2200"}, {"num": 3, "lines": "3", "text": "three"}, {"num": 4, "lines": "4", "text": "four"}]' > "$T/second-claims.json"
 echo '{"1": {"status": "contradicted", "repo": "r", "path": "p", "excerpt": "no_tls_verify = true", "note": "spelled otherwise"},
  "2": {"status": "contradicted", "repo": "r", "path": "p", "excerpt": "ports = 2222", "note": "2222"},
  "3": {"status": "contradicted", "repo": "r", "path": "p", "excerpt": "x", "note": "n"}, "4": {"status": "confirmed"}}' > "$T/second-v.json"
 r=$(python3 -I "$N/tiers.py" second "$T/second-claims.json" "$T/second-v.json" "http://127.0.0.1:$(cat "$T/second.port")/v1" qwen4 2>/dev/null)
 kill "$second_pid" 2>/dev/null
-is "second opinion: one contradiction stands, one was a matter of writing" "$r" "1 1"
-is "second opinion: writing -> unverifiable; wrong and an unreadable answer stay contradicted; the rest untouched" \
-  "$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(*[v[k]["status"] for k in "1234"])' "$T/second-v.json")" \
-  "unverifiable contradicted contradicted confirmed"
-has "second opinion: the first reason is kept in the note" "$(grep -o 'second opinion (same), was contradicted: spelled otherwise' "$T/second-v.json")" "spelled otherwise"
+is "second opinion: one contradiction stands, one is doubted" "$r" "1 1"
+is "second opinion: it labels, no status changes; an unreadable answer leaves no label" \
+  "$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print(*[v[k]["status"][:3] + ":" + v[k].get("second", "-") for k in "1234"])' "$T/second-v.json")" \
+  "con:same con:wrong con:- con:-"
+: > "$T/second-q.md"
+python3 -I "$N/triage.py" uncertain "$T/second-claims.json" "$T/second-v.json" "$T/p2-none" "$T/second-q.md" A doc.md >/dev/null
+is "second opinion: the queue keeps all three, and says which one is doubted" \
+  "$(grep -c '^## ' "$T/second-q.md") $(grep -c 'Deuxième avis : douteux — même chose' "$T/second-q.md")" "3 1"
 # 2026-12-31: several batches at once; what must hold then
 has "session.sh: one batch at a time by default" "$(grep '^PARALLEL=' "$N/session.sh")" 'PARALLEL="${NIGHT_PARALLEL:-1}"'
 has "session.sh: the grouped shots go one at a time" "$(grep 'tiers.py" grouped' "$N/session.sh")" 'flock "$R/grouped.lock"'

@@ -131,11 +131,12 @@ Trois gardes ajoutées après l'essai de qwen4 sous vLLM, où les erreurs plant�
 - **Une différence d'écriture n'est pas une contradiction** (consigne de l'agent) : `noTLSVerify`
   pour `no_tls_verify`, une adresse abrégée, un détail que l'affirmation ne donne pas.
 - **Le deuxième avis** (`tiers.py second`, `NIGHT_SECOND=0` le coupe) : chaque « contredit » est
-  rejugé seul, par un appel neuf qui ne voit que l'affirmation et les lignes citées contre elle.
-  « same » ou « silent » le ramène à « inverifiable », avec la première raison gardée dans la note.
-  Rejoué sur les verdicts enregistrés : 4 fausses alertes sur 5 retirées, 20 vraies erreurs sur 22
-  gardées (les deux perdues étaient contredites pour une mauvaise raison) ; sur les lots de la nuit,
-  6 « contredit » sur 17 retirés, presque tous des preuves absentes.
+  rejugé seul, par un appel neuf qui ne voit que l'affirmation, sa ligne et les lignes citées contre
+  elle. Il **étiquette, il ne retire rien** : « same » ou « silent » ajoute « Deuxième avis :
+  douteux » à l'entrée de la file, à lire en dernier. Mesuré sur 80 affirmations plantées ou témoins
+  avec la consigne ci-dessus : il restait 1 fausse alerte, et un deuxième avis qui rétrogradait
+  l'enlevait avec 2 des 21 vraies erreurs trouvées. Sur tous les verdicts enregistrés, il doute de
+  4 fausses alertes sur 7 et de 4 vraies erreurs sur 45.
 
 ### Plusieurs lots de front
 

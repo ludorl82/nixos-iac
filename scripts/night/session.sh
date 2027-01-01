@@ -286,10 +286,10 @@ for f in sys.argv[1:]:
     out += json.load(open(f))
 print(json.dumps(out, ensure_ascii=False))
 PY
-# A « contradicted » is judged a second time, alone, before anyone reads it (tiers.py « second »).
+# A « contradicted » is judged a second time, alone, and labelled for whoever reads it (tiers.py « second »).
 if [ "${NIGHT_SECOND:-1}" = 1 ] && read -r s_kept s_drop < <(python3 -I "$HERE/tiers.py" second "$R/judged.json" \
     "$R/verdicts.json" "$BASEURL" "$MODEL" 2> "$R/second.err"); then
-  say "second opinion: $s_kept contradictions stand, $s_drop were a matter of writing"
+  say "second opinion: $s_kept contradictions stand, $s_drop are doubted (labelled in the queue)"
 fi
 round=$(python3 -I "$HERE/selection.py" advance "$STATE/cursor-$LABEL" "$rot_sent" "$ntotal")
 if [ "$TIERS" = 1 ]; then   # the confirmations judged tonight (proofs included) feed tomorrow's tier 1

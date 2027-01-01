@@ -185,12 +185,21 @@ def grouped(batch_f, view, doc, verdicts_f, rest_f, url, model):
 # 2026-12-31, planted errors: 5 false alarms out of 40 controls, every one a difference of
 # WRITING (noTLSVerify for no_tls_verify, ::88 for the whole address) or a detail the proof
 # did not speak of. A « contradicted » is what Ludo reads in the morning: a fresh call, that
-# sees only the claim and the lines held against it, judges it again. Only « wrong » keeps it.
+# sees only the claim and the lines held against it, judges it again. It LABELS (`second`), it
+# removes nothing: with the agent told about writing, 1 false alarm was left out of 40 controls,
+# and a second opinion that turned « same »/« silent » into « unverifiable » took that one away
+# with 2 of the 21 planted errors the first call had rightly caught.
 SECOND = """A checker says the CLAIM below, from a private infrastructure document, is CONTRADICTED by the LINES of the lab's repositories quoted under it. Judge that one verdict, from these lines only.
 - "wrong": the lines give ANOTHER value for the very thing the claim states: another host, number, port, version, path, or the opposite direction.
 - "same": the lines say the same thing in another notation or spelling (noTLSVerify for no_tls_verify, a shortened address, another unit, French for English).
 - "silent": the lines do not speak of what the claim states, or the claim only leaves out a detail the lines have.
 Answer with a SINGLE JSON object: {"claim_value":"what the claim states","repo_value":"what the lines state for the same thing, or empty","judgement":"wrong|same|silent"}"""
+
+
+def context(a):
+    """Where the claim stands in the document: a table cell (« opt6 ») says nothing alone."""
+    seen = str(a.get("seen", ""))
+    return f"\n(in the document: {seen})" if seen and seen != a["text"] else ""
 
 
 def second(claims_f, verdicts_f, url, model):
@@ -203,7 +212,7 @@ def second(claims_f, verdicts_f, url, model):
         lines = "\n".join(f"{p.get('repo', '')}/{p.get('path', '')}: {p.get('excerpt', '')}" for p in v.get("proofs") or [v])
         body = {"model": model, "reasoning_effort": "none", "temperature": 0, "seed": 1, "max_tokens": 400,
                 "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content":
-                    f"{SECOND}\n\nCLAIM\n{claims[k]['text']}\n\nLINES\n{lines}\n\nTHE CHECKER'S REASON\n{v.get('note', '')}"}]}
+                    f"{SECOND}\n\nCLAIM\n{claims[k]['text']}{context(claims[k])}\n\nLINES\n{lines}\n\nTHE CHECKER'S REASON\n{v.get('note', '')}"}]}
         try:
             req = urllib.request.Request(url.rstrip("/") + "/chat/completions", json.dumps(body).encode(),
                                          {"Content-Type": "application/json"})
@@ -218,10 +227,9 @@ def second(claims_f, verdicts_f, url, model):
         v["second"] = j
         if j == "wrong":
             kept += 1
-        else:                        # not a contradiction: the claim is simply not proven
+        else:                        # it stays « contradicted »: the queue says what the second call thought
             dropped += 1
-            v.update(status="unverifiable", note=f"second opinion ({j}), was contradicted: {v.get('note', '')}"[:300])
-            sys.stderr.write(f"tiers: #{k} no longer contradicted ({j})\n")
+            sys.stderr.write(f"tiers: #{k} doubted ({j})\n")
     write_json(verdicts_f, verdicts)
     print(kept, dropped)
 
