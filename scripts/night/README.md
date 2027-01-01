@@ -134,9 +134,9 @@ Trois gardes ajoutées après l'essai de qwen4 sous vLLM, où les erreurs plant�
   rejugé seul, par un appel neuf qui ne voit que l'affirmation, sa ligne et les lignes citées contre
   elle. Il **étiquette, il ne retire rien** : « same » ou « silent » ajoute « Deuxième avis :
   douteux » à l'entrée de la file, à lire en dernier. Mesuré sur 80 affirmations plantées ou témoins
-  avec la consigne ci-dessus : il restait 1 fausse alerte, et un deuxième avis qui rétrogradait
-  l'enlevait avec 2 des 21 vraies erreurs trouvées. Sur tous les verdicts enregistrés, il doute de
-  4 fausses alertes sur 7 et de 4 vraies erreurs sur 45.
+  par configuration, avec la consigne ci-dessus : un deuxième avis qui rétrogradait enlevait 1 fausse
+  alerte sur 2 et 2 vraies erreurs sur 23 sous vLLM (modèle RedHat), 1 sur 1 et 5 sur 21 sous
+  llama.cpp, rien sur 25 et 1 avec le modèle de NVIDIA.
 
 ### Plusieurs lots de front
 
